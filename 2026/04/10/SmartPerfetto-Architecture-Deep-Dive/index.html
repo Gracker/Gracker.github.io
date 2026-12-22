@@ -11,12 +11,12 @@
                     <meta name="copyright" content="Gracker">
                       <meta name="keywords" content="Android,Performance,AndroidPerformance,性能,优化,性能优化,Perf,Flutter,Linux,LinuxPerformance,AndroidFramework,Framework,Android Performance,Flutter,Kotlin,Memory,内存,流畅性,卡顿,响应速度,Jank,Smooth,Android Framework,ANR,Crash,Dalvik,ART,Jetpack,Compose,启动优化,Startup,Perfetto,Systrace,RenderThread,Java">
                           <meta name="description" content="Focus On Android Performance">
-                          <meta name="description" content="这篇文章记录了 SmartPerfetto 从零到可用过程中的关键技术决策。重点放在每次架构取舍背后的约束、失败案例和修正过程，而不是功能清单。如果你也在做 AI Agent 应用，或者在做 Perfetto 这类性能分析工具，这些工程折返点应该能直接参考。 文章按三层展开：先说清楚为什么 LLM 不能直接吃 Trace，包括上下文装不下、数值计算不可靠、领域知识用不上来三个原因；然后是从 Wor">
+                          <meta name="description" content="做 SmartPerfetto，最简单的办法看起来是让模型写 SQL，跑完再解释结果。可一条查询要是返回几万行，给模型看多少？留在本地的部分，它下一轮还能查吗？这篇就从一份 Trace 的两种分析方法说起，聊聊工具、Skill 和结果缓存是怎么做出来的。 文章按三层展开：先说清楚为什么 LLM 不能直接吃 Trace，包括上下文装不下、数值计算不可靠、领域知识用不上来三个原因；然后是从 Workf">
 <meta property="og:type" content="article">
 <meta property="og:title" content="从 Trace 到洞察：SmartPerfetto AI Agent 的 Harness Engineering 实战">
 <meta property="og:url" content="https://androidperformance.com/2026/04/10/SmartPerfetto-Architecture-Deep-Dive/index.html">
 <meta property="og:site_name" content="Android Performance">
-<meta property="og:description" content="这篇文章记录了 SmartPerfetto 从零到可用过程中的关键技术决策。重点放在每次架构取舍背后的约束、失败案例和修正过程，而不是功能清单。如果你也在做 AI Agent 应用，或者在做 Perfetto 这类性能分析工具，这些工程折返点应该能直接参考。 文章按三层展开：先说清楚为什么 LLM 不能直接吃 Trace，包括上下文装不下、数值计算不可靠、领域知识用不上来三个原因；然后是从 Wor">
+<meta property="og:description" content="做 SmartPerfetto，最简单的办法看起来是让模型写 SQL，跑完再解释结果。可一条查询要是返回几万行，给模型看多少？留在本地的部分，它下一轮还能查吗？这篇就从一份 Trace 的两种分析方法说起，聊聊工具、Skill 和结果缓存是怎么做出来的。 文章按三层展开：先说清楚为什么 LLM 不能直接吃 Trace，包括上下文装不下、数值计算不可靠、领域知识用不上来三个原因；然后是从 Workf">
 <meta property="og:locale" content="zh_CN">
 <meta property="og:image" content="https://androidperformance.com/images/smartperfetto-data-flow.png">
 <meta property="og:image" content="https://androidperformance.com/images/smartperfetto-ui-overview.png">
@@ -28,7 +28,7 @@
 <meta property="og:image" content="https://androidperformance.com/images/smartperfetto-eleven-layers.png">
 <meta property="og:image" content="https://androidperformance.com/images/smartperfetto-wechat-group.jpg">
 <meta property="article:published_time" content="2026-04-10T02:00:00.000Z">
-<meta property="article:modified_time" content="2026-11-02T18:08:49.119Z">
+<meta property="article:modified_time" content="2026-12-21T16:00:00.000Z">
 <meta property="article:author" content="Gracker">
 <meta property="article:tag" content="Android">
 <meta property="article:tag" content="Perfetto">
@@ -245,7 +245,7 @@ loading="lazy"             decoding="async"
 
                 <!-- 文章字数统计 -->
                     <div class="post-intro-read">
-                        <span>字数统计: <span class="post-count word-count">18.4k</span>阅读时长: <span class="post-count reading-time">70 min</span></span>
+                        <span>字数统计: <span class="post-count word-count">18.3k</span>阅读时长: <span class="post-count reading-time">70 min</span></span>
                     </div>
                 <div class="post-intro-meta">
                     <!-- 撰写日期 -->
@@ -311,7 +311,7 @@ loading="lazy"             decoding="async"
             <div class="container container-unloaded">
                 <main class="main post-page">
     <article class="article-entry">
-        <p>这篇文章记录了 SmartPerfetto 从零到可用过程中的关键技术决策。重点放在每次架构取舍背后的约束、失败案例和修正过程，而不是功能清单。如果你也在做 AI Agent 应用，或者在做 Perfetto 这类性能分析工具，这些工程折返点应该能直接参考。</p>
+        <p>做 SmartPerfetto，最简单的办法看起来是让模型写 SQL，跑完再解释结果。可一条查询要是返回几万行，给模型看多少？留在本地的部分，它下一轮还能查吗？这篇就从一份 Trace 的两种分析方法说起，聊聊工具、Skill 和结果缓存是怎么做出来的。</p>
 <p>文章按三层展开：先说清楚为什么 LLM 不能直接吃 Trace，包括上下文装不下、数值计算不可靠、领域知识用不上来三个原因；然后是从 Workflow 到 Agent 的迁移过程，附带 9 轮审查里挖出的冷启动 4 层联动 Bug 和 Ghost MCP Query 这类异步生命周期错配的具体案例；最后是 Scene Classification 按需加载、Artifact Store 控制返回数据量、三层验证从误判中迭代这三个关键决策为什么这么定。</p>
 <span id="more"></span>
 
@@ -333,12 +333,12 @@ loading="lazy"             decoding="async"
 <p>第 3-4 步是主要工作量——18 帧掉帧，每帧都需要展开 thread_state、追踪阻塞原因、关联 CPU 调度。分析过程是逐帧串行的：每帧的下钻路径可能不同（Binder? 锁? GC? IO?），全部看完再汇总。</p>
 <p><strong>路径 B：SmartPerfetto Agent</strong></p>
 <p>用户输入 <code>“分析滑动性能”</code> 后，下面用原会话记录 <code>session_agent-1774679540422</code> 的摘录说明工具编排。参数与输出已压缩为伪代码，不是可直接复制的 MCP 请求；“18 帧”等数值保留为当时记录，不能与下方只显示 7 行的截图混成同一次完整复现。</p>
-<figure class="highlight ts"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br></pre></td><td class="code"><pre><span class="line"><span class="title function_">classifyScene</span>(<span class="string">&quot;分析滑动性能&quot;</span>) → scrolling  (&lt;1ms, 关键词匹配)</span><br><span class="line"><span class="title function_">buildSystemPrompt</span>() → <span class="number">4500</span> tokens (scrolling.<span class="property">strategy</span>.<span class="property">md</span> 注入)</span><br><span class="line"></span><br><span class="line"><span class="title function_">submit_plan</span>(&#123;</span><br><span class="line">  <span class="attr">phases</span>: [<span class="string">&quot;p0: 架构+时间范围&quot;</span>, <span class="string">&quot;p1: 滑动概览+掉帧列表&quot;</span>,</span><br><span class="line">           <span class="string">&quot;p1_9: 根因深钻&quot;</span>, <span class="string">&quot;p3: 综合结论&quot;</span>],</span><br><span class="line">  <span class="attr">successCriteria</span>: <span class="string">&quot;WHY 链 ≥2 级，可操作优化建议&quot;</span></span><br><span class="line">&#125;)</span><br><span class="line"></span><br><span class="line"><span class="title function_">invoke_skill</span>(<span class="string">&quot;scrolling_analysis&quot;</span>, &#123;<span class="attr">process_name</span>: <span class="string">&quot;com.example...&quot;</span>&#125;)</span><br><span class="line">  → <span class="number">18</span> 帧掉帧全部提取，每帧附带:</span><br><span class="line">    - 耗时、jank_type、reason_code (<span class="title class_">App</span>/<span class="variable constant_">SF</span>/<span class="variable constant_">GPU</span>)</span><br><span class="line">    - 主线程状态分布 (<span class="title class_">Running</span>/<span class="title class_">Sleeping</span>/<span class="variable constant_">IO</span>)</span><br><span class="line">    - 阻塞函数 top-<span class="number">3</span></span><br><span class="line">  → <span class="title class_">ArtifactStore</span>: art_1 (~<span class="number">440</span> tokens 引用)</span><br><span class="line"></span><br><span class="line"><span class="title function_">fetch_artifact</span>(<span class="string">&quot;art_1&quot;</span>, <span class="string">&quot;rows&quot;</span>, <span class="number">0</span>, <span class="number">18</span>)  → 获取全部 <span class="number">18</span> 帧的结构化数据</span><br><span class="line"><span class="title function_">invoke_skill</span>(<span class="string">&quot;frame_blocking_calls&quot;</span>, &#123;<span class="attr">frame_ids</span>: [<span class="number">3</span>, <span class="number">7</span>, <span class="number">12</span>]&#125;)</span><br><span class="line">  → <span class="number">3</span> 帧代表帧的阻塞链: dequeueBuffer / <span class="title class_">Binder</span> / <span class="variable constant_">GC</span></span><br><span class="line"><span class="title function_">lookup_knowledge</span>(<span class="string">&quot;rendering-pipeline&quot;</span>)  → 加载渲染管线参考资料</span><br><span class="line"></span><br><span class="line">输出结论:</span><br><span class="line">  [<span class="variable constant_">HIGH</span>] 惯性滑动阶段 <span class="number">18</span> 帧卡顿，<span class="number">3</span> 次 <span class="title class_">Full</span> 级 ~60ms 掉帧</span><br><span class="line">  [<span class="variable constant_">MEDIUM</span>] <span class="number">14</span> 帧 <span class="title class_">Buffer</span> <span class="title class_">Stuffing</span> (缓冲积压相关的呈现延迟，需继续核查)</span><br><span class="line">  [<span class="variable constant_">MEDIUM</span>] <span class="title class_">Vulkan</span> <span class="title class_">Shader</span> 首帧编译 + <span class="variable constant_">CPU</span> 冷频 (<span class="number">18.</span>66ms, 超预算 <span class="number">2.2</span>×)</span><br></pre></td></tr></table></figure>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br></pre></td><td class="code"><pre><span class="line">classifyScene(&quot;分析滑动性能&quot;) → scrolling  (&lt;1ms, 关键词匹配)</span><br><span class="line">buildSystemPrompt() → 4500 tokens (scrolling.strategy.md 注入)</span><br><span class="line"></span><br><span class="line">submit_plan(&#123;</span><br><span class="line">  phases: [&quot;p0: 架构+时间范围&quot;, &quot;p1: 滑动概览+掉帧列表&quot;,</span><br><span class="line">           &quot;p1_9: 根因深钻&quot;, &quot;p3: 综合结论&quot;],</span><br><span class="line">  successCriteria: &quot;WHY 链 ≥2 级，可操作优化建议&quot;</span><br><span class="line">&#125;)</span><br><span class="line"></span><br><span class="line">invoke_skill(&quot;scrolling_analysis&quot;, &#123;process_name: &quot;com.example...&quot;&#125;)</span><br><span class="line">  → 18 帧掉帧全部提取，每帧附带:</span><br><span class="line">    - 耗时、jank_type、reason_code（项目归类，非原生列）</span><br><span class="line">    - 主线程状态分布 (Running/Sleeping/IO)</span><br><span class="line">    - 阻塞函数 top-3</span><br><span class="line">  → ArtifactStore: art_1 (~440 tokens 引用)</span><br><span class="line"></span><br><span class="line">fetch_artifact(&quot;art_1&quot;, &quot;rows&quot;, 0, 18)  → 获取全部 18 帧的结构化数据</span><br><span class="line">invoke_skill(&quot;frame_blocking_calls&quot;, &#123;frame_ids: [3, 7, 12]&#125;)</span><br><span class="line">  → 3 帧代表帧的阻塞链: dequeueBuffer / Binder / GC</span><br><span class="line">lookup_knowledge(&quot;rendering-pipeline&quot;)  → 加载渲染管线参考资料</span><br><span class="line"></span><br><span class="line">输出结论:</span><br><span class="line">  [HIGH] 惯性滑动阶段 18 帧卡顿，3 次 Full 级 ~60ms 掉帧</span><br><span class="line">  [MEDIUM] 14 帧 Buffer Stuffing (缓冲积压相关的呈现延迟，需继续核查)</span><br><span class="line">  [MEDIUM] Vulkan Shader 首帧编译 + CPU 冷频 (18.66ms, 超预算 2.2×)</span><br></pre></td></tr></table></figure>
 
 <p><strong>Metrics 快照</strong> (来自 <code>logs/metrics/</code>)：16 次工具调用，0 次失败，SQL 平均 652ms。</p>
-<p>下图展示了一次完整分析的请求生命周期——从用户输入到最终结论的每一步：</p>
+<p>拿一次完整分析举例。工具都有可能发起多次调用，图里只画一条路径。</p>
 <p><img src="/images/smartperfetto-data-flow.png" alt="请求生命周期"></p>
-<p>图为历史设计示意：<code>submit_analysis_plan</code> 应读作该快照中的 <code>submit_plan</code>，假设状态更新用 <code>resolve_hypothesis</code>；图中的“验证通过”、耗时和模型置信度不是实测验收。是否启用子 Agent、工具和模型取决于配置。</p>
+<p>这里的 <code>submit_plan</code> 提交计划，<code>submit_hypothesis</code> 记录假设。中间还要回查数据，才知道该怎么用 <code>resolve_hypothesis</code> 更新状态。两个框挨在一起，省掉的是中间那几轮查询。</p>
 <p>两条路径的分析步骤相同——查帧数据 → 定位 jank → 追踪阻塞链 → 关联系统状态 → 归纳结论。</p>
 <p>差异在于：手动分析逐帧串行，每帧需要手动展开和追踪；Agent 通过 <code>scrolling_analysis</code> 组合 Skill 批量获取全部 18 帧的结构化数据，再选代表帧深钻阻塞链。</p>
 <p>Agent 的分析结果同时体现在 Perfetto UI 上：</p>
@@ -347,7 +347,7 @@ loading="lazy"             decoding="async"
 <li><strong>点击跳转</strong>：结论中的时间戳和帧 ID 支持点击跳转到 Perfetto 对应位置</li>
 <li><strong>数据表格</strong>：18 帧的完整性能数据以结构化格式渲染为可排序、可筛选的表格</li>
 </ul>
-<p><strong>运行截图：以 SmartPerfetto 前端以 Perfetto 插件的形式存在</strong></p>
+<p><strong>运行截图：SmartPerfetto 的前端插件</strong></p>
 <p><img src="/images/smartperfetto-ui-overview.png" alt="SmartPerfetto UI 全貌"></p>
 <p>旧 UI 截图显示 Deepseek 标签及后端连接提示，用来说明插件位置；它不是 Claude agentv3 成功完成分析的证据。</p>
 <p><strong>运行截图：滑动分析的时候详细分析每一个掉帧的地方， 点击最左侧的箭头可以展开</strong></p>
@@ -391,9 +391,9 @@ loading="lazy"             decoding="async"
 
 <p>LLM 做推理和表达，工具做查询和计算。连接两者的是 MCP（Model Context Protocol，Anthropic 提出的工具调用协议）——Claude 通过标准 MCP 接口调用 trace_processor 执行 SQL、调用 YAML Skill 做结构化分析、查询 Perfetto stdlib 模块。分析结果通过 SSE（Server-Sent Events）实时推送到 Perfetto UI 前端。</p>
 <p>支撑这个分工的工程基础设施包括：场景路由（根据用户问题注入不同的分析策略）、数据压缩（控制返回给 LLM 的数据量）、质量验证（拦截 LLM 的领域误判）。后面几个部分展开讨论每个部分的设计过程。</p>
-<p>下图是完整的系统架构，展示了从用户请求到分析结论的 4 个阶段：</p>
+<p>从一次请求看，后端先判断场景，再准备上下文、执行分析，最后检查结论。</p>
 <p><img src="/images/smartperfetto-architecture-overview.png" alt="系统架构总览"></p>
-<p>原图的 17 工具对应未启用对比能力的组合；快照完整模式为 9 常驻 + 最多 11 条件工具。图中的端口、模型、缓存命中率和运行耗时属于旧配置&#x2F;示意，不是当前默认值或性能保证。</p>
+<p>上下文里能看到哪些工具，取决于本次分析的配置。这个快照的完整模式有 9 个常驻工具，最多再加 11 个条件工具。其中 3 个需要有对比 Trace。</p>
 <hr>
 <h2 id="第二部分：从-Workflow-到-Agent"><a href="#第二部分：从-Workflow-到-Agent" class="headerlink" title="第二部分：从 Workflow 到 Agent"></a>第二部分：从 Workflow 到 Agent</h2><h3 id="Workflow-和-Agent-的区别"><a href="#Workflow-和-Agent-的区别" class="headerlink" title="Workflow 和 Agent 的区别"></a>Workflow 和 Agent 的区别</h3><p>Anthropic 在 2024 年 12 月发表的<a target="_blank" rel="noopener" href="https://www.anthropic.com/research/building-effective-agents">《Building Effective Agents》</a>（作者 Erik Schluntz、Barry Zhang）中，将 AI 系统分为两类：</p>
 <ul>
@@ -583,7 +583,7 @@ loading="lazy"             decoding="async"
 <p>Claude 理解意图没问题，但每次生成的 SQL 不一样。有时候 JOIN 路径写对了（<code>slice → thread_track → thread</code>），有时候直接写 <code>slice.utid</code>——这个列不存在。查出来的结果格式也不固定，有时候 3 列有时候 5 列，前端渲染没法做。</p>
 <p>原因很简单：SOP 是给人看的，工程师看到「查 frame_timeline」知道具体该写什么 SQL。LLM 对 Perfetto 的 SQL schema 理解不完整（这些 schema 在训练数据中覆盖有限），每次从 SOP 文本到 SQL 的翻译过程都会引入方差。</p>
 <p>SmartPerfetto 的 YAML Skill 采用了另一条路线：声明式的 SQL 执行单元。</p>
-<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br></pre></td><td class="code"><pre><span class="line"># YAML Skill: SQL 预定义，结果格式固定</span><br><span class="line">steps:</span><br><span class="line">  - id: thread_state_distribution</span><br><span class="line">    type: atomic</span><br><span class="line">    sql: |</span><br><span class="line">      WITH clipped AS (</span><br><span class="line">        SELECT state,</span><br><span class="line">               MIN(ts + dur, $&#123;frame_end&#125;) - MAX(ts, $&#123;frame_start&#125;) AS overlap_ns</span><br><span class="line">        FROM thread_state</span><br><span class="line">        WHERE utid = $&#123;main_thread_utid&#125; AND dur &gt; 0</span><br><span class="line">          AND ts &lt; $&#123;frame_end&#125; AND ts + dur &gt; $&#123;frame_start&#125;</span><br><span class="line">      )</span><br><span class="line">      SELECT state, SUM(overlap_ns) AS total_dur,</span><br><span class="line">             ROUND(SUM(overlap_ns) * 100.0 /</span><br><span class="line">                   NULLIF(SUM(SUM(overlap_ns)) OVER (), 0), 2) AS pct</span><br><span class="line">      FROM clipped</span><br><span class="line">      GROUP BY state ORDER BY total_dur DESC</span><br><span class="line">    display:</span><br><span class="line">      level: detail</span><br><span class="line">      columns:</span><br><span class="line">        - &#123; name: state, type: string &#125;</span><br><span class="line">        - &#123; name: total_dur, type: duration &#125;</span><br><span class="line">        - &#123; name: pct, type: percentage &#125;</span><br></pre></td></tr></table></figure>
+<figure class="highlight yaml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment"># YAML Skill: SQL 预定义，结果格式固定</span></span><br><span class="line"><span class="attr">steps:</span></span><br><span class="line">  <span class="bullet">-</span> <span class="attr">id:</span> <span class="string">thread_state_distribution</span></span><br><span class="line">    <span class="attr">type:</span> <span class="string">atomic</span></span><br><span class="line">    <span class="attr">sql:</span> <span class="string">|</span></span><br><span class="line"><span class="string">      WITH clipped AS (</span></span><br><span class="line"><span class="string">        SELECT state,</span></span><br><span class="line"><span class="string">               MIN(ts + dur, $&#123;frame_end&#125;) - MAX(ts, $&#123;frame_start&#125;) AS overlap_ns</span></span><br><span class="line"><span class="string">        FROM thread_state</span></span><br><span class="line"><span class="string">        WHERE utid = $&#123;main_thread_utid&#125; AND dur &gt; 0</span></span><br><span class="line"><span class="string">          AND ts &lt; $&#123;frame_end&#125; AND ts + dur &gt; $&#123;frame_start&#125;</span></span><br><span class="line"><span class="string">      )</span></span><br><span class="line"><span class="string">      SELECT state, SUM(overlap_ns) AS total_dur,</span></span><br><span class="line"><span class="string">             ROUND(SUM(overlap_ns) * 100.0 /</span></span><br><span class="line"><span class="string">                   NULLIF(SUM(SUM(overlap_ns)) OVER (), 0), 2) AS pct</span></span><br><span class="line"><span class="string">      FROM clipped</span></span><br><span class="line"><span class="string">      GROUP BY state ORDER BY total_dur DESC</span></span><br><span class="line"><span class="string"></span>    <span class="attr">display:</span></span><br><span class="line">      <span class="attr">level:</span> <span class="string">detail</span></span><br><span class="line">      <span class="attr">columns:</span></span><br><span class="line">        <span class="bullet">-</span> &#123; <span class="attr">name:</span> <span class="string">state</span>, <span class="attr">type:</span> <span class="string">string</span> &#125;</span><br><span class="line">        <span class="bullet">-</span> &#123; <span class="attr">name:</span> <span class="string">total_dur</span>, <span class="attr">type:</span> <span class="string">duration</span> &#125;</span><br><span class="line">        <span class="bullet">-</span> &#123; <span class="attr">name:</span> <span class="string">pct</span>, <span class="attr">type:</span> <span class="string">percentage</span> &#125;</span><br></pre></td></tr></table></figure>
 
 <p>这段是省略 Skill 输入声明的教学片段。<code>thread_state</code> 直接用 <code>utid</code>，没有 <code>track_id</code>；查询按半开窗口裁剪每段状态，排除未知&#x2F;未结束的 <code>dur &lt;= 0</code>。百分比的分母是窗口内已观测状态时长，不把缺失时间填成零。UTID 和纳秒边界应由调用端解析、校验，不能把任意文本拼入 SQL。</p>
 <p>这里比较的是“每次自由生成 SQL”和“调用预定义查询”两种执行合同。前者也能做评测、约束输出和组合执行；后者更容易固定数据集、参数与输出 schema，做确定性回归。YAML 本身不保证查询正确，仍需核对时间窗、单位、身份和缺失数据。</p>
@@ -767,7 +767,7 @@ loading="lazy"             decoding="async"
 <h4 id="厂商覆写-—-同一指标在不同平台上的字段名不同"><a href="#厂商覆写-—-同一指标在不同平台上的字段名不同" class="headerlink" title="厂商覆写 — 同一指标在不同平台上的字段名不同"></a>厂商覆写 — 同一指标在不同平台上的字段名不同</h4><p>高通、联发科、Google Tensor 的 trace 中，相同指标的字段名不同（比如 GPU 频率在高通叫 <code>gpufreq</code>，联发科可能叫 <code>gpu_freq_khz</code>）。<code>.override.yaml</code> 让同一个 Skill 在不同平台上自动适配 SQL，不需要为每个厂商写独立 Skill。</p>
 <hr>
 <p><code>gpufreq</code>&#x2F;<code>gpu_freq_khz</code> 只是需核查的 track&#x2F;event 命名示例，不是高通或联发科的统一字段合同。还要核单位、采样保持方式、设备与内核版本。快照中的 8 份 override 都是 <code>startup.override.yaml</code>；不能据此声称所有厂商 GPU 频率已自动适配。</p>
-<h2 id="第五部分：SQL-工程"><a href="#第五部分：SQL-工程" class="headerlink" title="第五部分：SQL 工程"></a>第五部分：SQL 工程</h2><p>前面讨论的 Skill 系统最终都落到 SQL 查询上——每个 Skill 的 step 执行的是预定义的 SQL。SQL 是 SmartPerfetto 的核心——所有性能数据的获取最终都通过 SQL 查询 trace_processor 完成。这部分展开讨论 SQL 层面的几个工程问题：查询模式设计、官方 stdlib 复用、Schema 索引、结果压缩和纠错学习。</p>
+<h2 id="第五部分：SQL-工程"><a href="#第五部分：SQL-工程" class="headerlink" title="第五部分：SQL 工程"></a>第五部分：SQL 工程</h2><p>写 Skill 时，SQL 最麻烦的地方往往在查询前后。该用标准库的哪张表？列名变了怎么办？查出几万行，保留哪些给模型，哪些放回本地？这几个问题在 SmartPerfetto 里都碰到过。</p>
 <h3 id="SQL-查询模式：时间区间-JOIN-和递归分桶"><a href="#SQL-查询模式：时间区间-JOIN-和递归分桶" class="headerlink" title="SQL 查询模式：时间区间 JOIN 和递归分桶"></a>SQL 查询模式：时间区间 JOIN 和递归分桶</h3><p>trace 中的 slice、sched 和 thread_state 常以开始时间及持续时长表示区间。关联帧与阻塞候选时，要计算交集，不能只筛“开始时间落在帧内”的事件，否则会漏掉跨帧边界的等待。</p>
 <p>下面是教学查询：<code>jank_frames</code> 与 <code>blocking_calls</code> 是调用方预先构造、已限定同一目标进程&#x2F;线程及分析范围的关系，不是 Perfetto 内置表。时间重叠提供关联线索，本身不证明某调用阻塞了该帧。</p>
 <figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">WITH</span> <span class="keyword">overlaps</span> <span class="keyword">AS</span> (</span><br><span class="line">  <span class="keyword">SELECT</span> jf.frame_id, b.name <span class="keyword">AS</span> blocking_call,</span><br><span class="line">         <span class="built_in">MIN</span>(b.ts <span class="operator">+</span> b.dur, jf.ts <span class="operator">+</span> jf.dur) <span class="operator">-</span> <span class="built_in">MAX</span>(b.ts, jf.ts) <span class="keyword">AS</span> overlap_ns</span><br><span class="line">  <span class="keyword">FROM</span> jank_frames jf</span><br><span class="line">  <span class="keyword">JOIN</span> blocking_calls b</span><br><span class="line">    <span class="keyword">ON</span> b.ts <span class="operator">&lt;</span> jf.ts <span class="operator">+</span> jf.dur <span class="keyword">AND</span> b.ts <span class="operator">+</span> b.dur <span class="operator">&gt;</span> jf.ts</span><br><span class="line">  <span class="keyword">WHERE</span> jf.dur <span class="operator">&gt;</span> <span class="number">0</span> <span class="keyword">AND</span> b.dur <span class="operator">&gt;</span> <span class="number">0</span></span><br><span class="line">)</span><br><span class="line"><span class="keyword">SELECT</span> frame_id, blocking_call, ROUND(overlap_ns <span class="operator">/</span> <span class="number">1e6</span>, <span class="number">2</span>) <span class="keyword">AS</span> overlap_ms</span><br><span class="line"><span class="keyword">FROM</span> <span class="keyword">overlaps</span></span><br><span class="line"><span class="keyword">WHERE</span> overlap_ns <span class="operator">&gt;</span> <span class="number">500000</span>;</span><br></pre></td></tr></table></figure>
@@ -903,7 +903,7 @@ loading="lazy"             decoding="async"
 <p>这不是偶然——Harness Engineering 的核心就是构建足够的工程基础设施（测试、验证、review），使得人可以信任 AI 的执行结果，把注意力放在更高层的决策上。</p>
 <p>下图汇总了 SmartPerfetto 的 Harness Engineering 全景——从输入路由到跨会话学习：</p>
 <p><img src="/images/smartperfetto-eleven-layers.png" alt="Harness Engineering 全景"></p>
-<p>原图保留作结构示意。其“拦截约 30% 误诊”没有检测率评测支持，不能由原文的约 30% 观察误判率推导；80% 缓存命中率、85% 节省和“越用越准”也不是已验证保证。快照正向&#x2F;负向模式 TTL 分别为 60&#x2F;90 天，不能统一读成 90 天。</p>
+<p>这 11 层按职责分组，执行时会来回走。比如查错了列名，先纠正 SQL，再查一次。结果太长，先存进 Artifact Store，等分析需要时再取。跨会话的正向和负向模式在这个快照里分别保留 60 天和 90 天。</p>
 <h2 id="结语"><a href="#结语" class="headerlink" title="结语"></a>结语</h2><p>回顾这三个月的迭代，从 agentv2 的 13 步固定管线到 agentv3 的自主推理，从记录中的误判问题到三层验证，从 15000 tokens 的 System Prompt 到 4500 tokens 的按需加载——每一步变化都有具体的失败经历在推动。</p>
 <p>做完这个项目之后，我对 AI Agent 应用开发有两个体会。</p>
 <p>第一个是：主要工作量不在 LLM API 调用本身，而在围绕 LLM 的工程基础设施：</p>
@@ -952,7 +952,7 @@ loading="lazy"             decoding="async"
             <p>原文作者：<a href="https://androidperformance.com">Gracker</a>
             <p>原文链接：<a href="https://androidperformance.com/2026/04/10/SmartPerfetto-Architecture-Deep-Dive/">https://androidperformance.com/2026/04/10/SmartPerfetto-Architecture-Deep-Dive/</a>
             <p>发表日期：<a href="https://androidperformance.com/2026/04/10/SmartPerfetto-Architecture-Deep-Dive/">April 10th 2026, 10:00:00 am</a>
-            <p>更新日期：<a href="https://androidperformance.com/2026/04/10/SmartPerfetto-Architecture-Deep-Dive/">November 3rd 2026, 2:08:49 am</a>
+            <p>更新日期：<a href="https://androidperformance.com/2026/04/10/SmartPerfetto-Architecture-Deep-Dive/">December 22nd 2026, 12:00:00 am</a>
             <p>版权声明：本文采用<a rel="license noopener" target="_blank" href="http://creativecommons.org/licenses/by-nc/4.0/">知识共享署名-非商业性使用 4.0 国际许可协议</a>进行许可</p>
         </div>
     <!-- paginator -->
@@ -1817,10 +1817,6 @@ loading="lazy"             decoding="async"
                 <span class="iconfont-archer">&#xe606;</span>
                 Android
             </span>
-            <span class="sidebar-tag-name" data-tags="Jank">
-                <span class="iconfont-archer">&#xe606;</span>
-                Jank
-            </span>
             <span class="sidebar-tag-name" data-tags="Perfetto">
                 <span class="iconfont-archer">&#xe606;</span>
                 Perfetto
@@ -1828,6 +1824,10 @@ loading="lazy"             decoding="async"
             <span class="sidebar-tag-name" data-tags="Systrace">
                 <span class="iconfont-archer">&#xe606;</span>
                 Systrace
+            </span>
+            <span class="sidebar-tag-name" data-tags="Jank">
+                <span class="iconfont-archer">&#xe606;</span>
+                Jank
             </span>
             <span class="sidebar-tag-name" data-tags="年终总结">
                 <span class="iconfont-archer">&#xe606;</span>
@@ -1861,6 +1861,14 @@ loading="lazy"             decoding="async"
                 <span class="iconfont-archer">&#xe606;</span>
                 随笔
             </span>
+            <span class="sidebar-tag-name" data-tags="ANR">
+                <span class="iconfont-archer">&#xe606;</span>
+                ANR
+            </span>
+            <span class="sidebar-tag-name" data-tags="RenderThread">
+                <span class="iconfont-archer">&#xe606;</span>
+                RenderThread
+            </span>
             <span class="sidebar-tag-name" data-tags="Agent OS">
                 <span class="iconfont-archer">&#xe606;</span>
                 Agent OS
@@ -1873,25 +1881,17 @@ loading="lazy"             decoding="async"
                 <span class="iconfont-archer">&#xe606;</span>
                 Mobile OS
             </span>
-            <span class="sidebar-tag-name" data-tags="ANR">
-                <span class="iconfont-archer">&#xe606;</span>
-                ANR
-            </span>
             <span class="sidebar-tag-name" data-tags="Tools">
                 <span class="iconfont-archer">&#xe606;</span>
                 Tools
             </span>
-            <span class="sidebar-tag-name" data-tags="RenderThread">
+            <span class="sidebar-tag-name" data-tags="Linux">
                 <span class="iconfont-archer">&#xe606;</span>
-                RenderThread
+                Linux
             </span>
             <span class="sidebar-tag-name" data-tags="Java">
                 <span class="iconfont-archer">&#xe606;</span>
                 Java
-            </span>
-            <span class="sidebar-tag-name" data-tags="Linux">
-                <span class="iconfont-archer">&#xe606;</span>
-                Linux
             </span>
             <span class="sidebar-tag-name" data-tags="BlastBufferQueue">
                 <span class="iconfont-archer">&#xe606;</span>
@@ -1925,6 +1925,14 @@ loading="lazy"             decoding="async"
                 <span class="iconfont-archer">&#xe606;</span>
                 Binder
             </span>
+            <span class="sidebar-tag-name" data-tags="SQL">
+                <span class="iconfont-archer">&#xe606;</span>
+                SQL
+            </span>
+            <span class="sidebar-tag-name" data-tags="TraceProcessor">
+                <span class="iconfont-archer">&#xe606;</span>
+                TraceProcessor
+            </span>
             <span class="sidebar-tag-name" data-tags="Trace">
                 <span class="iconfont-archer">&#xe606;</span>
                 Trace
@@ -1941,29 +1949,13 @@ loading="lazy"             decoding="async"
                 <span class="iconfont-archer">&#xe606;</span>
                 TraceEvent
             </span>
-            <span class="sidebar-tag-name" data-tags="Field">
-                <span class="iconfont-archer">&#xe606;</span>
-                Field
-            </span>
-            <span class="sidebar-tag-name" data-tags="SQL">
-                <span class="iconfont-archer">&#xe606;</span>
-                SQL
-            </span>
-            <span class="sidebar-tag-name" data-tags="TraceProcessor">
-                <span class="iconfont-archer">&#xe606;</span>
-                TraceProcessor
-            </span>
             <span class="sidebar-tag-name" data-tags="heapprofd">
                 <span class="iconfont-archer">&#xe606;</span>
                 heapprofd
             </span>
-            <span class="sidebar-tag-name" data-tags="GPU">
+            <span class="sidebar-tag-name" data-tags="Field">
                 <span class="iconfont-archer">&#xe606;</span>
-                GPU
-            </span>
-            <span class="sidebar-tag-name" data-tags="Power">
-                <span class="iconfont-archer">&#xe606;</span>
-                Power
+                Field
             </span>
             <span class="sidebar-tag-name" data-tags="Camera">
                 <span class="iconfont-archer">&#xe606;</span>
@@ -1985,6 +1977,14 @@ loading="lazy"             decoding="async"
                 <span class="iconfont-archer">&#xe606;</span>
                 MAT
             </span>
+            <span class="sidebar-tag-name" data-tags="GPU">
+                <span class="iconfont-archer">&#xe606;</span>
+                GPU
+            </span>
+            <span class="sidebar-tag-name" data-tags="Power">
+                <span class="iconfont-archer">&#xe606;</span>
+                Power
+            </span>
             <span class="sidebar-tag-name" data-tags="DelayLoad">
                 <span class="iconfont-archer">&#xe606;</span>
                 DelayLoad
@@ -1996,6 +1996,10 @@ loading="lazy"             decoding="async"
             <span class="sidebar-tag-name" data-tags="HashMap">
                 <span class="iconfont-archer">&#xe606;</span>
                 HashMap
+            </span>
+            <span class="sidebar-tag-name" data-tags="Singleton">
+                <span class="iconfont-archer">&#xe606;</span>
+                Singleton
             </span>
             <span class="sidebar-tag-name" data-tags="Nexus">
                 <span class="iconfont-archer">&#xe606;</span>
@@ -2012,10 +2016,6 @@ loading="lazy"             decoding="async"
             <span class="sidebar-tag-name" data-tags="本地模型">
                 <span class="iconfont-archer">&#xe606;</span>
                 本地模型
-            </span>
-            <span class="sidebar-tag-name" data-tags="Singleton">
-                <span class="iconfont-archer">&#xe606;</span>
-                Singleton
             </span>
             <span class="sidebar-tag-name" data-tags="AI Agent">
                 <span class="iconfont-archer">&#xe606;</span>
@@ -2123,21 +2123,21 @@ loading="lazy"             decoding="async"
             <span class="iconfont-archer">&#xe60a;</span>
             随笔
         </span>
-        <span class="sidebar-category-name" data-categories="读书笔记">
-            <span class="iconfont-archer">&#xe60a;</span>
-            读书笔记
-        </span>
         <span class="sidebar-category-name" data-categories="Android">
             <span class="iconfont-archer">&#xe60a;</span>
             Android
         </span>
-        <span class="sidebar-category-name" data-categories="AI">
+        <span class="sidebar-category-name" data-categories="读书笔记">
             <span class="iconfont-archer">&#xe60a;</span>
-            AI
+            读书笔记
         </span>
         <span class="sidebar-category-name" data-categories="Java">
             <span class="iconfont-archer">&#xe60a;</span>
             Java
+        </span>
+        <span class="sidebar-category-name" data-categories="AI">
+            <span class="iconfont-archer">&#xe60a;</span>
+            AI
         </span>
         <span class="sidebar-category-name" data-categories="Android性能优化">
             <span class="iconfont-archer">&#xe60a;</span>

@@ -11,14 +11,13 @@
                     <meta name="copyright" content="Gracker">
                       <meta name="keywords" content="Android,Performance,AndroidPerformance,性能,优化,性能优化,Perf,Flutter,Linux,LinuxPerformance,AndroidFramework,Framework,Android Performance,Flutter,Kotlin,Memory,内存,流畅性,卡顿,响应速度,Jank,Smooth,Android Framework,ANR,Crash,Dalvik,ART,Jetpack,Compose,Optimization,Startup,Perfetto,Systrace,RenderThread,Java,Responsiveness,Smoothness">
                           <meta name="description" content="Technical blog about Android system performance optimization">
-                          <meta name="description" content="From Trace to Insight: Harness Engineering in SmartPerfetto AI Agent  This article documents the key technical decisions made while building SmartPerfetto from scratch – why certain approaches were ch">
+                          <meta name="description" content="Let the model write SQL, run the query and explain the result. Simple enough, until a query returns thousands of rows. How much should the model see? Can it get back to the rest on the next turn? I’ll">
 <meta property="og:type" content="article">
 <meta property="og:title" content="From Trace to Insight: Harness Engineering in SmartPerfetto AI Agent">
 <meta property="og:url" content="https://androidperformance.com/en/2026/04/10/SmartPerfetto-Architecture-Deep-Dive/index.html">
 <meta property="og:site_name" content="Android Performance">
-<meta property="og:description" content="From Trace to Insight: Harness Engineering in SmartPerfetto AI Agent  This article documents the key technical decisions made while building SmartPerfetto from scratch – why certain approaches were ch">
+<meta property="og:description" content="Let the model write SQL, run the query and explain the result. Simple enough, until a query returns thousands of rows. How much should the model see? Can it get back to the rest on the next turn? I’ll">
 <meta property="og:locale" content="en_US">
-<meta property="og:image" content="https://androidperformance.com/en/images/smartperfetto-cover.png">
 <meta property="og:image" content="https://androidperformance.com/en/images/smartperfetto-data-flow.png">
 <meta property="og:image" content="https://androidperformance.com/en/images/smartperfetto-ui-overview.png">
 <meta property="og:image" content="https://androidperformance.com/en/images/smartperfetto-jank-detail.png">
@@ -29,7 +28,7 @@
 <meta property="og:image" content="https://androidperformance.com/en/images/smartperfetto-eleven-layers.png">
 <meta property="og:image" content="https://androidperformance.com/en/images/smartperfetto-wechat-group.jpg">
 <meta property="article:published_time" content="2026-04-10T02:00:00.000Z">
-<meta property="article:modified_time" content="2026-11-02T18:11:53.224Z">
+<meta property="article:modified_time" content="2026-12-21T16:00:00.000Z">
 <meta property="article:author" content="Gracker">
 <meta property="article:tag" content="Android">
 <meta property="article:tag" content="Perfetto">
@@ -38,7 +37,7 @@
 <meta property="article:tag" content="SmartPerfetto">
 <meta property="article:tag" content="MCP">
 <meta name="twitter:card" content="summary">
-<meta name="twitter:image" content="https://androidperformance.com/en/images/smartperfetto-cover.png">
+<meta name="twitter:image" content="https://androidperformance.com/en/images/smartperfetto-data-flow.png">
                             <meta http-equiv="Cache-control" content="no-cache">
                             <meta http-equiv="X-UA-Compatible" content="IE=edge,chrome=1">
                             <link rel="icon" href="/en/assets/favicon.ico">
@@ -312,13 +311,11 @@ loading="lazy"             decoding="async"
             <div class="container container-unloaded">
                 <main class="main post-page">
     <article class="article-entry">
-        <h1 id="From-Trace-to-Insight-Harness-Engineering-in-SmartPerfetto-AI-Agent"><a href="#From-Trace-to-Insight-Harness-Engineering-in-SmartPerfetto-AI-Agent" class="headerlink" title="From Trace to Insight: Harness Engineering in SmartPerfetto AI Agent"></a>From Trace to Insight: Harness Engineering in SmartPerfetto AI Agent</h1><p><img src="/en/images/smartperfetto-cover.png" alt="SmartPerfetto Cover"></p>
-<blockquote>
-<p>This article documents the key technical decisions made while building SmartPerfetto from scratch – why certain approaches were chosen over others, where pitfalls were encountered, and how the design was adjusted afterward.</p>
-</blockquote>
+        <p>Let the model write SQL, run the query and explain the result. Simple enough, until a query returns thousands of rows. How much should the model see? Can it get back to the rest on the next turn? I’ll walk through two ways of analyzing one trace and the choices behind SmartPerfetto’s tools, Skills and result cache.</p>
 <span id="more"></span>
 
 <p><strong>Version note (reviewed October 2026):</strong> This remains a retrospective of March–April 2026. Code and counts use the April 10 <a target="_blank" rel="noopener" href="https://github.com/Gracker/SmartPerfetto/blob/f320686463e1e142610f8ad2f66a6d60a63c1ec4/backend/src/agentv3/claudeMcpServer.ts"><code>f3206864</code></a> snapshot, not the latest interface. It contains 165 <code>.skill.yaml</code> files including the loader-skipped <code>_base.skill.yaml</code> template, hence 164 analysis definitions. It exposes up to 20 MCP tools in full mode, and 3 in lightweight mode. Original diagrams, session excerpts, latency, and token figures are historical material without a complete trace&#x2F;configuration&#x2F;evaluation set; they are not fresh test results. The project is now open source; see the <code>v1.16.1</code> update at the end.</p>
+<p>I’ll start with what goes wrong when a model tries to read a trace directly. Then I’ll follow the move from a fixed workflow to an agent, including a cold-start bug that crossed four layers and the “ghost” queries that outlived their sessions. Those failures explain three decisions about loading scenario knowledge, storing large results and verifying conclusions.</p>
 <h2 id="Why-Build-This-Tool"><a href="#Why-Build-This-Tool" class="headerlink" title="Why Build This Tool"></a>Why Build This Tool</h2><p>I have spent years working on Android performance optimization. A significant portion of my daily work involves analyzing Perfetto traces – Perfetto is Google’s open-source system-level tracing tool that captures frame rendering, thread scheduling, CPU frequency, Binder IPC, and other data, making it essentially the standard tool for Android performance analysis. Its trace_processor parses traces and exposes SQL queries, using SQLite in execution without storing all trace data as ordinary SQLite tables.</p>
 <p>The trace analysis process is highly repetitive: locate the problem interval, inspect frame data, examine thread states, trace the blocking chain, and correlate system metrics. The steps are similar each time, but the details differ for every trace. This pattern of “fixed workflow, varying details” is well-suited for an AI Agent – automate the data collection and initial attribution within the fixed workflow, while humans make the final judgments and confirmations.</p>
 <p>SmartPerfetto is the product of this experiment. It adds an AI analysis panel on top of the Perfetto UI, where users ask questions in natural language (e.g., “analyze scrolling performance”), and a Claude Agent uses MCP (Model Context Protocol, Anthropic’s tool-calling protocol) behind the scenes to execute SQL queries via trace_processor, autonomously completing multiple rounds of data collection and analysis.</p>
@@ -336,12 +333,12 @@ loading="lazy"             decoding="async"
 <p>Steps 3-4 represent the bulk of the work – 18 dropped frames, each requiring expanding thread_state, tracing the blocking cause, and correlating CPU scheduling. The analysis process is serial, frame by frame: the drill-down path may differ for each frame (Binder? Lock? GC? IO?), and all must be examined before drawing conclusions.</p>
 <p><strong>Path B: SmartPerfetto Agent</strong></p>
 <p>The following condensed excerpt from the original <code>session_agent-1774679540422</code> illustrates orchestration after “analyze scrolling performance.” Parameters and outputs are pseudocode, not copyable MCP requests. The recorded 18-frame count must not be combined with the seven-row screenshot below as one fully reproduced run.</p>
-<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">classifyScene</span>(<span class="string">&quot;analyze scrolling performance&quot;</span>) -&gt; <span class="built_in">scrolling</span>  (&lt;<span class="number">1</span>ms, keyword matching)</span><br><span class="line"><span class="built_in">buildSystemPrompt</span>() -&gt; <span class="number">4500</span> <span class="built_in">tokens</span> (scrolling.strategy.md injected)</span><br><span class="line"></span><br><span class="line"><span class="built_in">submit_plan</span>(&#123;</span><br><span class="line">  phases: [<span class="string">&quot;p0: architecture + time range&quot;</span>, <span class="string">&quot;p1: scrolling overview + jank list&quot;</span>,</span><br><span class="line">           <span class="string">&quot;p1_9: root cause deep drill&quot;</span>, <span class="string">&quot;p3: comprehensive conclusion&quot;</span>],</span><br><span class="line">  successCriteria: <span class="string">&quot;WHY chain &gt;= 2 levels, actionable optimization suggestions&quot;</span></span><br><span class="line">&#125;)</span><br><span class="line"></span><br><span class="line"><span class="built_in">invoke_skill</span>(<span class="string">&quot;scrolling_analysis&quot;</span>, &#123;process_name: <span class="string">&quot;com.example...&quot;</span>&#125;)</span><br><span class="line">  -&gt; All <span class="number">18</span> dropped frames extracted, each with:</span><br><span class="line">    - Duration, jank_type, <span class="built_in">reason_code</span> (App/SF/GPU)</span><br><span class="line">    - <span class="function">Main thread state <span class="title">distribution</span> <span class="params">(Running/Sleeping/IO)</span></span></span><br><span class="line"><span class="function">    - Top-3 blocking functions</span></span><br><span class="line"><span class="function">  -&gt; ArtifactStore: art_1 (~<span class="number">440</span> tokens reference)</span></span><br><span class="line"><span class="function"></span></span><br><span class="line"><span class="function">fetch_artifact(<span class="string">&quot;art_1&quot;</span>, <span class="string">&quot;rows&quot;</span>, <span class="number">0</span>, <span class="number">18</span>)  -&gt; Retrieve structured data for all <span class="number">18</span> frames</span></span><br><span class="line"><span class="function">invoke_skill(<span class="string">&quot;frame_blocking_calls&quot;</span>, &#123;</span>frame_ids: [<span class="number">3</span>, <span class="number">7</span>, <span class="number">12</span>]&#125;)</span><br><span class="line">  -&gt; Blocking chains <span class="keyword">for</span> <span class="number">3</span> representative frames: dequeueBuffer / Binder / <span class="function">GC</span></span><br><span class="line"><span class="function"><span class="title">lookup_knowledge</span><span class="params">(<span class="string">&quot;rendering-pipeline&quot;</span>)</span>  -&gt; Load rendering pipeline reference material</span></span><br><span class="line"><span class="function"></span></span><br><span class="line"><span class="function">Output conclusion:</span></span><br><span class="line"><span class="function">  [HIGH] <span class="number">18</span> jank frames during inertial scrolling, <span class="number">3</span> Full-severity ~<span class="number">60</span>ms drops</span></span><br><span class="line"><span class="function">  [MEDIUM] <span class="number">14</span> Buffer Stuffing frames (buffered-frame latency;</span> production cadence <span class="keyword">and</span> presentation path still need inspection)</span><br><span class="line">  [MEDIUM] Vulkan Shader first-frame compilation + <span class="function">CPU cold <span class="title">frequency</span> <span class="params">(<span class="number">18.66</span>ms, <span class="number">2.2</span>x over budget)</span></span></span><br></pre></td></tr></table></figure>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br></pre></td><td class="code"><pre><span class="line">classifyScene(&quot;analyze scrolling performance&quot;) -&gt; scrolling  (&lt;1ms, keyword matching)</span><br><span class="line">buildSystemPrompt() -&gt; 4500 tokens (scrolling.strategy.md injected)</span><br><span class="line"></span><br><span class="line">submit_plan(&#123;</span><br><span class="line">  phases: [&quot;p0: architecture + time range&quot;, &quot;p1: scrolling overview + jank list&quot;,</span><br><span class="line">           &quot;p1_9: root cause deep drill&quot;, &quot;p3: comprehensive conclusion&quot;],</span><br><span class="line">  successCriteria: &quot;WHY chain &gt;= 2 levels, actionable optimization suggestions&quot;</span><br><span class="line">&#125;)</span><br><span class="line"></span><br><span class="line">invoke_skill(&quot;scrolling_analysis&quot;, &#123;process_name: &quot;com.example...&quot;&#125;)</span><br><span class="line">  -&gt; All 18 dropped frames extracted, each with:</span><br><span class="line">    - Duration, jank_type, reason_code (project classification, not a native column)</span><br><span class="line">    - Main thread state distribution (Running/Sleeping/IO)</span><br><span class="line">    - Top-3 blocking functions</span><br><span class="line">  -&gt; ArtifactStore: art_1 (~440 tokens reference)</span><br><span class="line"></span><br><span class="line">fetch_artifact(&quot;art_1&quot;, &quot;rows&quot;, 0, 18)  -&gt; Retrieve structured data for all 18 frames</span><br><span class="line">invoke_skill(&quot;frame_blocking_calls&quot;, &#123;frame_ids: [3, 7, 12]&#125;)</span><br><span class="line">  -&gt; Blocking chains for 3 representative frames: dequeueBuffer / Binder / GC</span><br><span class="line">lookup_knowledge(&quot;rendering-pipeline&quot;)  -&gt; Load rendering pipeline reference material</span><br><span class="line"></span><br><span class="line">Output conclusion:</span><br><span class="line">  [HIGH] 18 jank frames during inertial scrolling, 3 Full-severity ~60ms drops</span><br><span class="line">  [MEDIUM] 14 Buffer Stuffing frames (buffered-frame latency; production cadence and presentation path still need inspection)</span><br><span class="line">  [MEDIUM] Vulkan Shader first-frame compilation + CPU cold frequency (18.66ms, 2.2x over budget)</span><br></pre></td></tr></table></figure>
 
 <p><strong>Metrics snapshot</strong> (from <code>logs/metrics/</code>): 16 tool calls, 0 failures, SQL average 652ms.</p>
-<p>The following diagram shows the request lifecycle of a complete analysis – every step from user input to final conclusion:</p>
+<p>Here’s one path through a full analysis. A single investigation can call the same tool several times.</p>
 <p><img src="/en/images/smartperfetto-data-flow.png" alt="Request Lifecycle"></p>
-<p>This is a historical design illustration: read <code>submit_analysis_plan</code> as the snapshot’s <code>submit_plan</code>, and use <code>resolve_hypothesis</code> to update hypothesis status. Checkmarks, timings, and model confidence are not acceptance evidence. Sub-agent, tool, and model availability depends on configuration.</p>
+<p>The agent files a plan with <code>submit_plan</code> and records a hypothesis with <code>submit_hypothesis</code>. The diagram omits the intervening queries that supply evidence for <code>resolve_hypothesis</code> before the verifier checks the answer.</p>
 <p>Both paths follow the same analysis steps – query frame data -&gt; locate jank -&gt; trace blocking chains -&gt; correlate system state -&gt; synthesize conclusions.</p>
 <p>The difference is: manual analysis processes frames serially, with each frame requiring manual expansion and tracing; the Agent uses the <code>scrolling_analysis</code> Skill to batch-retrieve structured data for all 18 frames through a composite Skill, then selects representative frames for deep-drill blocking chain analysis.</p>
 <p>The Agent’s analysis results are also rendered directly in the Perfetto UI:</p>
@@ -350,7 +347,7 @@ loading="lazy"             decoding="async"
 <li><strong>Click-to-Navigate</strong>: Timestamps and frame IDs in conclusions support click-to-navigate to the corresponding position in Perfetto</li>
 <li><strong>Data Tables</strong>: Complete performance data for all 18 frames is rendered as sortable, filterable structured tables</li>
 </ul>
-<p><strong>Screenshot: SmartPerfetto frontend exists as a Perfetto plugin</strong></p>
+<p><strong>SmartPerfetto running as a Perfetto UI plugin</strong></p>
 <p><img src="/en/images/smartperfetto-ui-overview.png" alt="SmartPerfetto UI Overview"></p>
 <p>The old UI shows a Deepseek label and connection messages. It illustrates plugin placement, not successful completion by Claude agentv3.</p>
 <p><strong>Screenshot: During scrolling analysis, each dropped frame is analyzed in detail – click the arrow on the left to expand</strong></p>
@@ -394,9 +391,9 @@ loading="lazy"             decoding="async"
 
 <p>The LLM handles reasoning and expression; the tools handle querying and computation. Connecting the two is MCP (Model Context Protocol, Anthropic’s tool-calling protocol) – Claude calls trace_processor to execute SQL, invokes YAML Skills for structured analysis, and queries Perfetto stdlib modules through standard MCP interfaces. Analysis results are streamed to the Perfetto UI frontend in real-time via SSE (Server-Sent Events).</p>
 <p>The engineering infrastructure supporting this division of labor includes: scene routing (injecting different analysis strategies based on the user’s question), data compression (controlling the volume of data returned to the LLM), and quality verification (intercepting the LLM’s domain misjudgments). The following sections discuss each of these in detail.</p>
-<p>The diagram below shows the complete system architecture, illustrating the 4 stages from user request to analysis conclusion:</p>
+<p>Follow a request through routing, context preparation, investigation and review.</p>
 <p><img src="/en/images/smartperfetto-architecture-overview.png" alt="System Architecture Overview"></p>
-<p>The diagram’s 17 tools omit the comparison tools; the snapshot’s full mode has 9 always-on plus up to 11 conditional tools. Ports, models, cache-hit rates, and timings in the old diagram are configuration&#x2F;example values, not current defaults or performance guarantees.</p>
+<p>In this snapshot, full mode always registers nine tools. Up to eleven more depend on context. Three of them require a second trace for comparison.</p>
 <hr>
 <h2 id="Part-2-From-Workflow-to-Agent"><a href="#Part-2-From-Workflow-to-Agent" class="headerlink" title="Part 2: From Workflow to Agent"></a>Part 2: From Workflow to Agent</h2><h3 id="The-Difference-Between-Workflow-and-Agent"><a href="#The-Difference-Between-Workflow-and-Agent" class="headerlink" title="The Difference Between Workflow and Agent"></a>The Difference Between Workflow and Agent</h3><p>In their December 2024 publication <a target="_blank" rel="noopener" href="https://www.anthropic.com/research/building-effective-agents"><em>Building Effective Agents</em></a> (authors Erik Schluntz, Barry Zhang), Anthropic classified AI systems into two categories:</p>
 <ul>
@@ -408,7 +405,7 @@ loading="lazy"             decoding="async"
 <figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line">1. Start with the overview -&gt; find 47 jank frames, P90 = 23.5ms</span><br><span class="line">2. Decide direction based on overview -&gt; 40% stuck in APP phase, prioritize APP side</span><br><span class="line">3. Deep-drill representative frames -&gt; Frame #234&#x27;s RenderThread blocked by Binder for 23ms</span><br><span class="line">4. Form hypothesis -&gt; &quot;Possibly system_server&#x27;s Binder response is slow&quot;</span><br><span class="line">5. Verify hypothesis -&gt; Check Binder counterpart&#x27;s thread_state, find system_server CPU scheduling delay</span><br><span class="line">6. If hypothesis doesn&#x27;t hold -&gt; fall back, change direction (e.g., check GPU or GC instead)</span><br><span class="line">7. Synthesize all findings into a conclusion</span><br></pre></td></tr></table></figure>
 
 <p>Each step’s decision depends on the previous step’s results – all steps cannot be determined before the analysis begins. Pipelines can also branch, loop, and use state machines. Choosing an Agent delegates some open-ended path selection to a model; it does not mean a program cannot implement those decisions.</p>
-<p>SmartPerfetto’s design is a hybrid of determinism and flexibility: known scenes (scrolling, startup, ANR, etc.) use Strategy files to constrain mandatory checks, listing required checks that still need verification; but the specific queries and drill-down directions within each phase are autonomously decided by Claude. Unmatched scenes are explored within the available tools, budget, and permissions.</p>
+<p>For scrolling, startup and ANRs, the strategy files list the checks we expect and the verifier looks for omissions. Claude chooses the queries and decides what to investigate next. When no strategy matches, it explores within the same tool, budget and permission limits.</p>
 <h3 id="agentv2-A-Typical-Workflow"><a href="#agentv2-A-Typical-Workflow" class="headerlink" title="agentv2: A Typical Workflow"></a>agentv2: A Typical Workflow</h3><p>agentv2 used DeepSeek as the backend, employing a Governance Pipeline architecture – orchestrated through planner &#x2F; executor &#x2F; synthesizer three-phase pipeline, essentially a predefined multi-step workflow (historical commit <code>367f61ee5</code>: “Replace the 13-step agentv2 governance pipeline with Claude-as-orchestrator”).</p>
 <p>This architecture worked well for scrolling analysis of standard Android applications, but encountered problems with non-standard scenarios. For example, some Flutter traces lack usable frame_timeline results because of recording, platform-version, or surface-association limitations, and the pipeline would get empty results but continue executing subsequent steps, ultimately outputting conclusions based on empty data.</p>
 <h3 id="agentv3-Migration-to-Agent-Architecture"><a href="#agentv3-Migration-to-Agent-Architecture" class="headerlink" title="agentv3: Migration to Agent Architecture"></a>agentv3: Migration to Agent Architecture</h3><p>On March 2, 2026 (commit <code>367f61ee5</code>), I switched to the Claude Agent SDK. After receiving tool definitions and strategies, Claude autonomously decides which tools to call, in what order, and what data to query.</p>
@@ -433,7 +430,7 @@ loading="lazy"             decoding="async"
 </tr>
 <tr>
 <td>Tool Use</td>
-<td>Up to 20 MCP tool calls to trace_processor</td>
+<td>Up to 20 MCP tools available in full mode</td>
 <td>9 always-on + 11 conditional</td>
 </tr>
 <tr>
@@ -493,13 +490,13 @@ loading="lazy"             decoding="async"
 <h3 id="Cold-Start-4-Layer-Cascading-Bug"><a href="#Cold-Start-4-Layer-Cascading-Bug" class="headerlink" title="Cold Start 4-Layer Cascading Bug"></a>Cold Start 4-Layer Cascading Bug</h3><p>On March 19, 2026 (commit <code>b184547a1</code>), cold starts were found to be incorrectly classified as warm starts. Tracing revealed this was a cascading issue across 4 layers:</p>
 <figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">Layer A (Perfetto Stdlib): bindApplication&#x27;s ts is ~98ms earlier than launchingActivity -&gt; excluded by filter</span><br><span class="line">Layer B (Skill logic):      startup_events_in_range&#x27;s time filter incompatible with Layer A</span><br><span class="line">Layer C (10 downstream Skills):  Redundant startup_type filter conditions -&gt; returned 0 rows after reclassification</span><br><span class="line">Layer D (Quality gate):         startup_analysis&#x27;s filter rules and reclassification logic out of sync</span><br></pre></td></tr></table></figure>
 
-<p>Fix scope: rewrote 10 downstream Skills, added 4 new startup analysis Skills. This issue demonstrates that in a Skill dependency chain, a semantic error in a single upstream field amplifies through each layer.</p>
+<p>I rewrote 10 downstream Skills and added four for startup. A single upstream field had changed how every stage interpreted the launch. This fix applies to the classifier we used then. A single slice can’t distinguish cold and warm starts across all Android versions.</p>
 <h3 id="Ghost-MCP-Query-–-Async-Lifecycle-Mismatch"><a href="#Ghost-MCP-Query-–-Async-Lifecycle-Mismatch" class="headerlink" title="Ghost MCP Query – Async Lifecycle Mismatch"></a>Ghost MCP Query – Async Lifecycle Mismatch</h3><p>Another cross-layer bug caught on April 7, 2026 (commit <code>e8aa4dc65</code>): after an analysis timed out, the session had already been cleaned up and the SSE stream closed, but trace_processor’s stderr continued to emit errors like <code>no such table: cpu_frequency_counters</code> &#x2F; <code>no such column: ts</code> 90 seconds later – orphan logs with no owner attributable to any session. The two SQL pitfalls in Error 4 below were traced back from this pile of stderr output.</p>
 <p>The root cause was in the SDK Query’s async lifecycle:</p>
 <figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line">Layer A (Claude Agent SDK):    SDK&#x27;s internal AsyncIterator still producing messages</span><br><span class="line">Layer B (claudeRuntime.ts):    Timeout triggered, break out of for-await loop</span><br><span class="line">Layer C (MCP tool queue):       SDK subprocess received no close signal,</span><br><span class="line">                                continued dispatching remaining invoke_skill / execute_sql from the queue</span><br><span class="line">Layer D (trace_processor):     Executed these &quot;ghost queries,&quot; errors returned as normal --</span><br><span class="line">                                but the session was already cleaned up, nobody listening</span><br></pre></td></tr></table></figure>
 
 <p>Early exit from <code>for await</code> normally invokes the iterator’s <code>return()</code> (see <a target="_blank" rel="noopener" href="https://tc39.es/ecma262/multipage/abstract-operations.html#sec-asynciteratorclose">AsyncIteratorClose</a>); a generator’s <code>finally</code> can clean up resources. “Break only affects the consumer” is therefore not a language-wide rule. Here, the wrapper failed to reliably propagate closure to the SDK Query. The fix exposed a <code>&#123; stream, close &#125;</code> object so timeouts and <code>finally</code> explicitly close the underlying query. Closing must be idempotent, and work already dispatched to other processes still depends on their cancellation contracts. The following lifecycle sketch omits configuration and error handling:</p>
-<figure class="highlight typescript"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// claudeRuntime.ts</span></span><br><span class="line"><span class="keyword">const</span> &#123; stream, close &#125; = <span class="title function_">sdkQueryWithRetry</span>(&#123; ... &#125;);</span><br><span class="line"><span class="keyword">const</span> timer = <span class="built_in">setTimeout</span>(<span class="function">() =&gt;</span> &#123; <span class="title function_">close</span>(); <span class="comment">/* abort SDK subprocess */</span> &#125;, <span class="variable constant_">AGENT_TIMEOUT</span>);</span><br><span class="line"><span class="keyword">try</span> &#123;</span><br><span class="line">  <span class="keyword">for</span> <span class="keyword">await</span> (<span class="keyword">const</span> message <span class="keyword">of</span> stream) &#123; ... &#125;</span><br><span class="line">&#125; <span class="keyword">finally</span> &#123;</span><br><span class="line">  <span class="built_in">clearTimeout</span>(timer);</span><br><span class="line">  <span class="title function_">close</span>();   <span class="comment">// Safety net: close even on normal exit</span></span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+<figure class="highlight typescript"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// claudeRuntime.ts</span></span><br><span class="line"><span class="keyword">const</span> &#123; stream, close &#125; = <span class="title function_">sdkQueryWithRetry</span>(&#123; ... &#125;);</span><br><span class="line"><span class="keyword">const</span> timer = <span class="built_in">setTimeout</span>(<span class="function">() =&gt;</span> &#123; <span class="title function_">close</span>(); <span class="comment">/* abort SDK subprocess */</span> &#125;, <span class="variable constant_">AGENT_TIMEOUT</span>);</span><br><span class="line"><span class="keyword">try</span> &#123;</span><br><span class="line">  <span class="keyword">for</span> <span class="keyword">await</span> (<span class="keyword">const</span> message <span class="keyword">of</span> stream) &#123; ... &#125;</span><br><span class="line">&#125; <span class="keyword">finally</span> &#123;</span><br><span class="line">  <span class="built_in">clearTimeout</span>(timer);</span><br><span class="line">  <span class="title function_">close</span>();   <span class="comment">// Also runs on normal exit. close() must be idempotent.</span></span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
 
 <p>This bug was particularly insidious because the surface symptom (orphan SQL error logs) and the true root cause (async resource lifecycle mismatch) were far apart – the error messages looked like “Agent wrote bad SQL,” but the reality was “the Agent had long since stopped; it was the SDK subprocess that hadn’t.” In Agent applications, “breaking out of a loop” is often not as clean as one might imagine; any long-lived async resource needs an explicit close channel rather than relying on <code>for-await</code>‘s automatic cleanup.</p>
 <hr>
@@ -770,7 +767,7 @@ loading="lazy"             decoding="async"
 <h4 id="Vendor-Overrides-–-Same-Metric-Has-Different-Field-Names-on-Different-Platforms"><a href="#Vendor-Overrides-–-Same-Metric-Has-Different-Field-Names-on-Different-Platforms" class="headerlink" title="Vendor Overrides – Same Metric Has Different Field Names on Different Platforms"></a>Vendor Overrides – Same Metric Has Different Field Names on Different Platforms</h4><p>In traces from Qualcomm, MediaTek, and Google Tensor, the same metric has different field names (e.g., GPU frequency is called <code>gpufreq</code> on Qualcomm but might be <code>gpu_freq_khz</code> on MediaTek). <code>.override.yaml</code> lets the same Skill automatically adapt its SQL across different platforms, without needing to write independent Skills for each vendor.</p>
 <hr>
 <p><code>gpufreq</code>&#x2F;<code>gpu_freq_khz</code> are example track&#x2F;event names to inspect, not universal Qualcomm&#x2F;MediaTek column contracts. Units, sampling semantics, device, and kernel version also matter. All eight snapshot overrides are <code>startup.override.yaml</code>; their existence does not prove universal vendor GPU-frequency support.</p>
-<h2 id="Part-5-SQL-Engineering"><a href="#Part-5-SQL-Engineering" class="headerlink" title="Part 5: SQL Engineering"></a>Part 5: SQL Engineering</h2><p>The Skill system discussed above ultimately comes down to SQL queries – each Skill step executes predefined SQL. SQL is SmartPerfetto’s core – all performance data retrieval ultimately goes through SQL queries to trace_processor. This section expands on several engineering aspects at the SQL level: query pattern design, official stdlib reuse, Schema indexing, result compression, and error-correction learning.</p>
+<h2 id="Part-5-SQL-Engineering"><a href="#Part-5-SQL-Engineering" class="headerlink" title="Part 5: SQL Engineering"></a>Part 5: SQL Engineering</h2><p>Writing the query is only part of the work. Which standard library table should a Skill use? What happens if a column changes? When a query returns thousands of rows, which ones should the model see and which should stay local? We ran into all three questions in SmartPerfetto.</p>
 <h3 id="SQL-Query-Patterns-Time-Interval-JOINs-and-Recursive-Bucketing"><a href="#SQL-Query-Patterns-Time-Interval-JOINs-and-Recursive-Bucketing" class="headerlink" title="SQL Query Patterns: Time Interval JOINs and Recursive Bucketing"></a>SQL Query Patterns: Time Interval JOINs and Recursive Bucketing</h3><p>Slices, sched, and thread_state commonly represent intervals with a start and duration. Relating frames to possible blocking calls requires their intersection; filtering only starts inside a frame misses waits crossing its boundary.</p>
 <p>This teaching query assumes <code>jank_frames</code> and <code>blocking_calls</code> are caller-defined relations already restricted to the relevant process&#x2F;thread and analysis range, not built-in Perfetto tables. Overlap is a correlation clue, not proof that the call blocked the frame.</p>
 <figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">WITH</span> <span class="keyword">overlaps</span> <span class="keyword">AS</span> (</span><br><span class="line">  <span class="keyword">SELECT</span> jf.frame_id, b.name <span class="keyword">AS</span> blocking_call,</span><br><span class="line">         <span class="built_in">MIN</span>(b.ts <span class="operator">+</span> b.dur, jf.ts <span class="operator">+</span> jf.dur) <span class="operator">-</span> <span class="built_in">MAX</span>(b.ts, jf.ts) <span class="keyword">AS</span> overlap_ns</span><br><span class="line">  <span class="keyword">FROM</span> jank_frames jf</span><br><span class="line">  <span class="keyword">JOIN</span> blocking_calls b</span><br><span class="line">    <span class="keyword">ON</span> b.ts <span class="operator">&lt;</span> jf.ts <span class="operator">+</span> jf.dur <span class="keyword">AND</span> b.ts <span class="operator">+</span> b.dur <span class="operator">&gt;</span> jf.ts</span><br><span class="line">  <span class="keyword">WHERE</span> jf.dur <span class="operator">&gt;</span> <span class="number">0</span> <span class="keyword">AND</span> b.dur <span class="operator">&gt;</span> <span class="number">0</span></span><br><span class="line">)</span><br><span class="line"><span class="keyword">SELECT</span> frame_id, blocking_call, ROUND(overlap_ns <span class="operator">/</span> <span class="number">1e6</span>, <span class="number">2</span>) <span class="keyword">AS</span> overlap_ms</span><br><span class="line"><span class="keyword">FROM</span> <span class="keyword">overlaps</span></span><br><span class="line"><span class="keyword">WHERE</span> overlap_ns <span class="operator">&gt;</span> <span class="number">500000</span>;</span><br></pre></td></tr></table></figure>
@@ -784,17 +781,15 @@ loading="lazy"             decoding="async"
 <h3 id="Perfetto-Stdlib-Reuse"><a href="#Perfetto-Stdlib-Reuse" class="headerlink" title="Perfetto Stdlib Reuse"></a>Perfetto Stdlib Reuse</h3><p>Perfetto officially maintains a SQL standard library (stdlib) that provides numerous predefined views and functions. For example, the <code>android_frames</code> view encapsulates multi-table join logic for frame rendering data, and the <code>_android_critical_blocking_calls</code> internal table aggregates critical blocking calls. Using these official abstractions directly is far more stable than hand-writing SQL from base tables.</p>
 <p>SmartPerfetto’s stdlib integration went through several iterations – one rollback even completely reversed the “direction of optimization”:</p>
 <ul>
-<li><p><strong>Initial phase:</strong> Only 4 stdlib modules were preloaded (android.frames.timeline, android.binder, android.startup.startups, android.input), with most Skills’ SQL querying base tables directly. The advantage was fast startup; the downside was Skills everywhere hand-writing multi-table JOINs.</p>
-</li>
-<li><p><strong>Round 7 (3&#x2F;15):</strong> Expanded the preload set to 22 modules, including <code>linux.cpu.utilization</code>, <code>android.garbage_collection</code>, <code>android.oom_adjuster</code>, <code>slices.with_context</code>, covering CPU&#x2F;GC&#x2F;OOM&#x2F;slice and other commonly used dimensions. The logic at the time was: batch <code>INCLUDE</code> all commonly used stdlib modules at trace load time, no repeated module initialization for subsequent queries, which still have execution cost.</p>
-</li>
-<li><p><strong>Rollback to lazy loading (4&#x2F;1, commit <code>9d313df5a</code>)</strong>: Large-trace loading had produced <code>socket hang up</code>. The fix reduced eager preload to three Tier-0 modules, loaded lazily and serially before queries, with bounded retries. This supports reducing concurrent initialization pressure; the disconnect alone does not prove SQLite schema mutation caused it. Trace Processor is not simply an ordinary SQLite database:</p>
-<figure class="highlight typescript"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// workingTraceProcessor.ts</span></span><br><span class="line"><span class="comment">// Tier 0: absolute minimum stdlib modules needed for any analysis to start.</span></span><br><span class="line"><span class="keyword">const</span> <span class="variable constant_">CRITICAL_STDLIB_MODULES</span> = [</span><br><span class="line">  <span class="string">&#x27;android.frames.timeline&#x27;</span>,    <span class="comment">// 19 skills reference -- frame/jank foundation</span></span><br><span class="line">  <span class="string">&#x27;android.startup.startups&#x27;</span>,   <span class="comment">// 16 skills reference -- startup foundation</span></span><br><span class="line">  <span class="string">&#x27;android.binder&#x27;</span>,             <span class="comment">// 22 skills reference -- IPC/blocking foundation</span></span><br><span class="line">];</span><br></pre></td></tr></table></figure>
+<li><strong>Initial phase:</strong> Only 4 stdlib modules were preloaded (android.frames.timeline, android.binder, android.startup.startups, android.input), with most Skills’ SQL querying base tables directly. The advantage was fast startup; the downside was Skills everywhere hand-writing multi-table JOINs.</li>
+<li><strong>Round 7 (3&#x2F;15):</strong> Expanded the preload set to 22 modules, including <code>linux.cpu.utilization</code>, <code>android.garbage_collection</code>, <code>android.oom_adjuster</code>, <code>slices.with_context</code>, covering CPU&#x2F;GC&#x2F;OOM&#x2F;slice and other commonly used dimensions. The logic at the time was: batch <code>INCLUDE</code> all commonly used stdlib modules at trace load time, no repeated module initialization for subsequent queries, which still have execution cost.</li>
+<li><strong>Rollback to lazy loading (4&#x2F;1, commit <code>9d313df5a</code>)</strong>: Large-trace loading had produced <code>socket hang up</code>. The fix reduced eager preload to three Tier-0 modules, loaded lazily and serially before queries, with bounded retries. This supports reducing concurrent initialization pressure; the disconnect alone does not prove SQLite schema mutation caused it. Trace Processor is not simply an ordinary SQLite database:</li>
+</ul>
+<figure class="highlight ts"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// workingTraceProcessor.ts</span></span><br><span class="line"><span class="comment">// Tier 0: absolute minimum stdlib modules needed for any analysis to start.</span></span><br><span class="line"><span class="keyword">const</span> <span class="variable constant_">CRITICAL_STDLIB_MODULES</span> = [</span><br><span class="line">  <span class="string">&#x27;android.frames.timeline&#x27;</span>,    <span class="comment">// 19 skills reference -- frame/jank foundation</span></span><br><span class="line">  <span class="string">&#x27;android.startup.startups&#x27;</span>,   <span class="comment">// 16 skills reference -- startup foundation</span></span><br><span class="line">  <span class="string">&#x27;android.binder&#x27;</span>,             <span class="comment">// 22 skills reference -- IPC/blocking foundation</span></span><br><span class="line">];</span><br></pre></td></tr></table></figure>
 
-<p>These 3 were selected by “skill reference count” as the highest-frequency dependencies. Other stdlib modules are now declared on-demand via Skill YAML’s <code>prerequisites</code> section or explicit <code>INCLUDE PERFETTO MODULE</code> in SQL when first used.</p>
-</li>
-<li><p><strong>On-demand discovery:</strong> <code>perfettoStdlibScanner.ts</code> scans the Perfetto source directory to automatically discover all available modules, exposed through the <code>list_stdlib_modules</code> MCP tool for Claude to <code>INCLUDE</code> non-preloaded modules on demand.</p>
-</li>
+<p>  These 3 were selected by “skill reference count” as the highest-frequency dependencies. Other stdlib modules are now declared on-demand via Skill YAML’s <code>prerequisites</code> section or explicit <code>INCLUDE PERFETTO MODULE</code> in SQL when first used.</p>
+<ul>
+<li><strong>On-demand discovery:</strong> <code>perfettoStdlibScanner.ts</code> scans the Perfetto source directory to automatically discover all available modules, exposed through the <code>list_stdlib_modules</code> MCP tool for Claude to <code>INCLUDE</code> non-preloaded modules on demand.</li>
 </ul>
 <figure class="highlight typescript"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// perfettoStdlibScanner.ts -- scans perfetto/src/trace_processor/perfetto_sql/stdlib/</span></span><br><span class="line"><span class="keyword">function</span> <span class="title function_">scanDirectory</span>(<span class="params">dir: <span class="built_in">string</span>, prefix: <span class="built_in">string</span></span>): <span class="built_in">string</span>[] &#123;</span><br><span class="line">  <span class="comment">// Recursively scan .sql files, convert to module path format (e.g., &quot;android.frames&quot;)</span></span><br><span class="line">  <span class="comment">// Exclude prelude directory (these are auto-loaded and don&#x27;t need manual INCLUDE)</span></span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
 
@@ -810,7 +805,7 @@ loading="lazy"             decoding="async"
 <li>Underscore-separated table name segments support prefix matching (“frame_time” matches “frame_timeline_slice”)</li>
 <li>Returns top 30 results</li>
 </ul>
-<p>Combined with <code>sqlKnowledgeBase.ts</code>‘s intent mapping, bilingual queries are also supported: user input of “jank” maps to search terms like <code>[&#39;jank&#39;, &#39;frame&#39;, &#39;dropped&#39;]</code>, and input of “startup” maps to <code>[&#39;android_startups&#39;, &#39;launch&#39;, &#39;time_to_display&#39;]</code>. When multiple intents match simultaneously, scores are additive – for example, querying “startup frame jank” triggers both the startup and jank intents simultaneously, giving the highest scores to templates matching their intersection.</p>
+<p>The intent map in <code>sqlKnowledgeBase.ts</code> supports bilingual searches. For example, the Chinese query “卡顿” (jank) maps to terms such as <code>jank</code>, <code>frame</code> and <code>dropped</code>. “启动” (startup) maps to <code>android_startups</code>, <code>launch</code> and <code>time_to_display</code>. With “启动帧卡顿” (jank during startup), both intents contribute to the score, favoring templates that match both.</p>
 <h3 id="SQL-Result-Compression"><a href="#SQL-Result-Compression" class="headerlink" title="SQL Result Compression"></a>SQL Result Compression</h3><p>When Claude queries directly via <code>execute_sql</code>, it can pass a <code>summary=true</code> parameter to trigger result compression. The compression logic is implemented in <code>sqlSummarizer.ts</code>:</p>
 <p><strong>Numeric columns:</strong> Compute min, max, avg, and percentiles (P50 &#x2F; P90 &#x2F; P95 &#x2F; P99), letting Claude understand the data distribution without seeing raw rows.</p>
 <p><strong>String columns:</strong> Count the top 5 values and their occurrence frequencies, providing the data’s category distribution.</p>
@@ -908,7 +903,7 @@ loading="lazy"             decoding="async"
 <p>This is not coincidental – the core of Harness Engineering is building sufficient engineering infrastructure (tests, verification, review) so that humans can trust the AI’s execution results and focus their attention on higher-level decisions.</p>
 <p>The diagram below summarizes SmartPerfetto’s complete Harness Engineering landscape – from input routing to cross-session learning:</p>
 <p><img src="/en/images/smartperfetto-eleven-layers.png" alt="Harness Engineering Landscape"></p>
-<p>The original diagram is retained for structure. “~30% false positives caught” is not supported by a detection-rate evaluation and cannot be inferred from the original observed ~30% error figure. An 80% cache-hit rate, 85% savings, and improving accuracy over time are not verified guarantees. The snapshot uses 60&#x2F;90-day TTLs for positive&#x2F;negative patterns respectively, not one universal 90-day TTL.</p>
+<p>The eleven layers group responsibilities. A query with a bad column name goes back through SQL correction. A large result goes into the Artifact Store for later retrieval. Across sessions, this snapshot retains positive patterns for 60 days and negative ones for 90 days.</p>
 <h2 id="Conclusion"><a href="#Conclusion" class="headerlink" title="Conclusion"></a>Conclusion</h2><p>Looking back over three months of iteration, from agentv2’s 13-step fixed pipeline to agentv3’s autonomous reasoning, from observed misjudgments to three-layer verification, from a 15000-token System Prompt to 4500-token on-demand loading – every change was driven by a concrete failure experience.</p>
 <p>After completing this project, I have two takeaways about AI Agent application development.</p>
 <p>The first is: the bulk of the work is not in the LLM API calls themselves, but in the engineering infrastructure surrounding the LLM:</p>
@@ -929,9 +924,9 @@ loading="lazy"             decoding="async"
 <p>None of these improvements were achieved through adjusting prompt text – they were achieved by changing the Agent’s tool set and data environment. If I had one piece of advice for engineers building AI Agent applications, it would be to put more effort into tool design and data control, and rely less on prompt wording to solve these problems.</p>
 <h3 id="Future-Directions"><a href="#Future-Directions" class="headerlink" title="Future Directions"></a>Future Directions</h3><p><strong>This is the April 2026 roadmap; the original “closed-source, not released” status is obsolete.</strong> At that point I was developing it individually, with the following directions:</p>
 <ul>
-<li><strong>Deep vendor integration</strong> – The current 8 vendors’ <code>.override.yaml</code> only covers core Skills. More vendor-specific metrics (Qualcomm Snapdragon Profiler data, MediaTek MAGT signals, Samsung GameOptimizing service) need to be integrated one by one.</li>
+<li><strong>Deep vendor integration</strong> – At the time, the eight vendors’ <code>.override.yaml</code> files covered only the core Skills. More vendor-specific metrics (Qualcomm Snapdragon Profiler data, MediaTek MAGT signals, Samsung GameOptimizing service) need to be integrated one by one.</li>
 <li><strong>CI integration + batch processing</strong> – Moving from interactive analysis to automatically analyzing performance regressions for each build in CI pipelines. Including unattended mode, result comparison against baselines, and automatic regression tagging.</li>
-<li><strong>E2E verification framework</strong> – The current 6-trace regression test verifies the correctness of Skill data output, but does not verify the quality of Agent conclusions. An E2E verification system is needed: given a trace + known root cause -&gt; check whether the Agent correctly identified it.</li>
+<li><strong>E2E verification framework</strong> – Our six-trace regression test at the time checked the correctness of Skill data output, but did not check the quality of the agent’s conclusions. An E2E verification system is needed: given a trace + known root cause -&gt; check whether the Agent correctly identified it.</li>
 <li><strong>Codebase integration</strong> – Mapping slices&#x2F;functions in the trace back to source code locations, combined with git blame to locate the change that introduced the issue.</li>
 </ul>
 <p><strong>October 2026 update (v1.16.1):</strong> The project is now <a target="_blank" rel="noopener" href="https://github.com/Gracker/SmartPerfetto">open source</a>, with a Web UI, CLI, reports, and portable runtimes. Use the <a target="_blank" rel="noopener" href="https://github.com/Gracker/SmartPerfetto/blob/v1.16.1/README.md"><code>v1.16.1</code> README</a> and <a target="_blank" rel="noopener" href="https://github.com/Gracker/SmartPerfetto/releases/tag/v1.16.1">release record</a> for that version rather than the retrospective’s old tool list, model, or startup settings.</p>
@@ -940,7 +935,12 @@ loading="lazy"             decoding="async"
 <hr>
 <h2 id="SmartPerfetto-Discussion-Group"><a href="#SmartPerfetto-Discussion-Group" class="headerlink" title="SmartPerfetto Discussion Group"></a>SmartPerfetto Discussion Group</h2><p>The original discussion-group QR code is retained as a historical image; its validity and available places are not verified. Current bug reports can use the <a target="_blank" rel="noopener" href="https://github.com/Gracker/SmartPerfetto/issues">project issue tracker</a>.</p>
 <p><img src="/en/images/smartperfetto-wechat-group.jpg" alt="SmartPerfetto discussion group"></p>
-<p>For contact details, see <a href="/en/about/">About the author</a>.</p>
+<ol>
+<li><a href="/en/about/">About the author and WeChat contact details</a></li>
+<li><a href="/en/2019/12/01/BlogMap/">Blog index</a></li>
+<li><a href="/en/2018/05/07/Android-performance-optimization-skills-and-tools/">Android performance reading list</a>. Suggestions are welcome via WeChat.</li>
+<li><a href="/en/2023/12/30/the-performance/">Android Performance community archive</a>. The paid community closed in 2026.</li>
+</ol>
 
     </article>
     <!-- license -->
@@ -948,7 +948,7 @@ loading="lazy"             decoding="async"
             <p>Author：<a href="https://androidperformance.com/en">Gracker</a>
             <p>Link：<a href="https://androidperformance.com/en/2026/04/10/SmartPerfetto-Architecture-Deep-Dive/">https://androidperformance.com/en/2026/04/10/SmartPerfetto-Architecture-Deep-Dive/</a>
             <p>Publish date：<a href="https://androidperformance.com/en/2026/04/10/SmartPerfetto-Architecture-Deep-Dive/">April 10th 2026, 10:00:00 am</a>
-            <p>Update date：<a href="https://androidperformance.com/en/2026/04/10/SmartPerfetto-Architecture-Deep-Dive/">November 3rd 2026, 2:11:53 am</a>
+            <p>Update date：<a href="https://androidperformance.com/en/2026/04/10/SmartPerfetto-Architecture-Deep-Dive/">December 22nd 2026, 12:00:00 am</a>
             <p>License：This work is licensed under <a rel="license noopener" target="_blank" href="http://creativecommons.org/licenses/by-nc/4.0/">Creative Commons Attribution-NonCommercial 4.0 International License</a></p>
         </div>
     <!-- paginator -->
@@ -1026,7 +1026,7 @@ loading="lazy"             decoding="async"
                 <div class="toc-catalog">
                     <span class="iconfont-archer catalog-icon">&#xe613;</span><span>CATALOG</span>
                 </div>
-                <ol class="toc"><li class="toc-item toc-level-1"><a class="toc-link" href="#From-Trace-to-Insight-Harness-Engineering-in-SmartPerfetto-AI-Agent"><span class="toc-number">1.</span> <span class="toc-text">From Trace to Insight: Harness Engineering in SmartPerfetto AI Agent</span></a><ol class="toc-child"><li class="toc-item toc-level-2"><a class="toc-link" href="#Why-Build-This-Tool"><span class="toc-number">1.1.</span> <span class="toc-text">Why Build This Tool</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Opening-Two-Analysis-Paths-for-the-Same-Trace"><span class="toc-number">1.2.</span> <span class="toc-text">Opening: Two Analysis Paths for the Same Trace</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Part-1-Why-Can%E2%80%99t-an-LLM-Directly-Analyze-a-Trace"><span class="toc-number">1.3.</span> <span class="toc-text">Part 1: Why Can’t an LLM Directly Analyze a Trace?</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#Data-Scale-Traces-Don%E2%80%99t-Fit-in-Context"><span class="toc-number">1.3.1.</span> <span class="toc-text">Data Scale: Traces Don’t Fit in Context</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Precise-Computation-LLMs-Are-Poor-at-Numerical-Processing"><span class="toc-number">1.3.2.</span> <span class="toc-text">Precise Computation: LLMs Are Poor at Numerical Processing</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Domain-Knowledge-LLMs-Know-It-but-Can%E2%80%99t-Apply-It"><span class="toc-number">1.3.3.</span> <span class="toc-text">Domain Knowledge: LLMs Know It but Can’t Apply It</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Reliability-Error-Rates-Are-High-in-Practice"><span class="toc-number">1.3.4.</span> <span class="toc-text">Reliability: Error Rates Are High in Practice</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#SmartPerfetto%E2%80%99s-Division-of-Labor"><span class="toc-number">1.3.5.</span> <span class="toc-text">SmartPerfetto’s Division of Labor</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Part-2-From-Workflow-to-Agent"><span class="toc-number">1.4.</span> <span class="toc-text">Part 2: From Workflow to Agent</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#The-Difference-Between-Workflow-and-Agent"><span class="toc-number">1.4.1.</span> <span class="toc-text">The Difference Between Workflow and Agent</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Why-Performance-Analysis-Needs-an-Agent-Not-a-Pipeline"><span class="toc-number">1.4.2.</span> <span class="toc-text">Why Performance Analysis Needs an Agent, Not a Pipeline</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#agentv2-A-Typical-Workflow"><span class="toc-number">1.4.3.</span> <span class="toc-text">agentv2: A Typical Workflow</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#agentv3-Migration-to-Agent-Architecture"><span class="toc-number">1.4.4.</span> <span class="toc-text">agentv3: Migration to Agent Architecture</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#9-Rounds-of-Review-After-Migration"><span class="toc-number">1.4.5.</span> <span class="toc-text">9 Rounds of Review After Migration</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Cold-Start-4-Layer-Cascading-Bug"><span class="toc-number">1.4.6.</span> <span class="toc-text">Cold Start 4-Layer Cascading Bug</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Ghost-MCP-Query-%E2%80%93-Async-Lifecycle-Mismatch"><span class="toc-number">1.4.7.</span> <span class="toc-text">Ghost MCP Query – Async Lifecycle Mismatch</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Part-3-Three-Key-Engineering-Decisions"><span class="toc-number">1.5.</span> <span class="toc-text">Part 3: Three Key Engineering Decisions</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#Decision-1-Scene-Classification-%E2%80%93-From-Full-Injection-to-On-Demand-Loading"><span class="toc-number">1.5.1.</span> <span class="toc-text">Decision 1: Scene Classification – From Full Injection to On-Demand Loading</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Decision-2-Artifact-Store-%E2%80%93-Controlling-Data-Volume-Returned-to-the-LLM"><span class="toc-number">1.5.2.</span> <span class="toc-text">Decision 2: Artifact Store – Controlling Data Volume Returned to the LLM</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Decision-3-Three-Layer-Verification-%E2%80%93-Lessons-from-Real-Misjudgments"><span class="toc-number">1.5.3.</span> <span class="toc-text">Decision 3: Three-Layer Verification – Lessons from Real Misjudgments</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Part-4-Why-Not-Use-a-Standard-Skill-System"><span class="toc-number">1.6.</span> <span class="toc-text">Part 4: Why Not Use a Standard Skill System?</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#The-Design-Choice-from-SOP-to-YAML-Skills"><span class="toc-number">1.6.1.</span> <span class="toc-text">The Design Choice from SOP to YAML Skills</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Why-Not-Expose-Each-Skill-as-an-Independent-MCP-Tool"><span class="toc-number">1.6.2.</span> <span class="toc-text">Why Not Expose Each Skill as an Independent MCP Tool?</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Skill-System-Structure"><span class="toc-number">1.6.3.</span> <span class="toc-text">Skill System Structure</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Layered-Results"><span class="toc-number">1.6.4.</span> <span class="toc-text">Layered Results</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Step-Types"><span class="toc-number">1.6.5.</span> <span class="toc-text">Step Types</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Domain-Skill-Examples"><span class="toc-number">1.6.6.</span> <span class="toc-text">Domain Skill Examples</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#Consumer-Jank-Detection-%E2%80%93-Framework-Labels-x3D-User-Perception"><span class="toc-number">1.6.6.1.</span> <span class="toc-text">Consumer Jank Detection – Framework Labels !&#x3D; User Perception</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#Blocking-Chain-Analysis-%E2%80%93-Cross-Thread-Cross-Process-Root-Cause-Tracing"><span class="toc-number">1.6.6.2.</span> <span class="toc-text">Blocking Chain Analysis – Cross-Thread, Cross-Process Root Cause Tracing</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#Flutter-Architecture-Branching-%E2%80%93-Different-Rendering-Modes-Require-Different-Analysis-Logic"><span class="toc-number">1.6.6.3.</span> <span class="toc-text">Flutter Architecture Branching – Different Rendering Modes Require Different Analysis Logic</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#Vendor-Overrides-%E2%80%93-Same-Metric-Has-Different-Field-Names-on-Different-Platforms"><span class="toc-number">1.6.6.4.</span> <span class="toc-text">Vendor Overrides – Same Metric Has Different Field Names on Different Platforms</span></a></li></ol></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Part-5-SQL-Engineering"><span class="toc-number">1.7.</span> <span class="toc-text">Part 5: SQL Engineering</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#SQL-Query-Patterns-Time-Interval-JOINs-and-Recursive-Bucketing"><span class="toc-number">1.7.1.</span> <span class="toc-text">SQL Query Patterns: Time Interval JOINs and Recursive Bucketing</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Perfetto-Stdlib-Reuse"><span class="toc-number">1.7.2.</span> <span class="toc-text">Perfetto Stdlib Reuse</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#SQL-Schema-Index-Letting-Claude-Know-What-Tables-Are-Available"><span class="toc-number">1.7.3.</span> <span class="toc-text">SQL Schema Index: Letting Claude Know What Tables Are Available</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#SQL-Result-Compression"><span class="toc-number">1.7.4.</span> <span class="toc-text">SQL Result Compression</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#SQL-Error-Correction-Learning"><span class="toc-number">1.7.5.</span> <span class="toc-text">SQL Error-Correction Learning</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Part-6-The-Evolution-of-the-Development-Process-Itself"><span class="toc-number">1.8.</span> <span class="toc-text">Part 6: The Evolution of the Development Process Itself</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#Stages-of-AI-Assisted-Development"><span class="toc-number">1.8.1.</span> <span class="toc-text">Stages of AI-Assisted Development</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#My-Actual-Evolution"><span class="toc-number">1.8.2.</span> <span class="toc-text">My Actual Evolution</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Correspondence-with-SmartPerfetto%E2%80%99s-Architecture"><span class="toc-number">1.8.3.</span> <span class="toc-text">Correspondence with SmartPerfetto’s Architecture</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Conclusion"><span class="toc-number">1.9.</span> <span class="toc-text">Conclusion</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#Future-Directions"><span class="toc-number">1.9.1.</span> <span class="toc-text">Future Directions</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#SmartPerfetto-Discussion-Group"><span class="toc-number">1.10.</span> <span class="toc-text">SmartPerfetto Discussion Group</span></a></li></ol></li></ol>
+                <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#Why-Build-This-Tool"><span class="toc-number">1.</span> <span class="toc-text">Why Build This Tool</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Opening-Two-Analysis-Paths-for-the-Same-Trace"><span class="toc-number">2.</span> <span class="toc-text">Opening: Two Analysis Paths for the Same Trace</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Part-1-Why-Can%E2%80%99t-an-LLM-Directly-Analyze-a-Trace"><span class="toc-number">3.</span> <span class="toc-text">Part 1: Why Can’t an LLM Directly Analyze a Trace?</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#Data-Scale-Traces-Don%E2%80%99t-Fit-in-Context"><span class="toc-number">3.1.</span> <span class="toc-text">Data Scale: Traces Don’t Fit in Context</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Precise-Computation-LLMs-Are-Poor-at-Numerical-Processing"><span class="toc-number">3.2.</span> <span class="toc-text">Precise Computation: LLMs Are Poor at Numerical Processing</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Domain-Knowledge-LLMs-Know-It-but-Can%E2%80%99t-Apply-It"><span class="toc-number">3.3.</span> <span class="toc-text">Domain Knowledge: LLMs Know It but Can’t Apply It</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Reliability-Error-Rates-Are-High-in-Practice"><span class="toc-number">3.4.</span> <span class="toc-text">Reliability: Error Rates Are High in Practice</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#SmartPerfetto%E2%80%99s-Division-of-Labor"><span class="toc-number">3.5.</span> <span class="toc-text">SmartPerfetto’s Division of Labor</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Part-2-From-Workflow-to-Agent"><span class="toc-number">4.</span> <span class="toc-text">Part 2: From Workflow to Agent</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#The-Difference-Between-Workflow-and-Agent"><span class="toc-number">4.1.</span> <span class="toc-text">The Difference Between Workflow and Agent</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Why-Performance-Analysis-Needs-an-Agent-Not-a-Pipeline"><span class="toc-number">4.2.</span> <span class="toc-text">Why Performance Analysis Needs an Agent, Not a Pipeline</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#agentv2-A-Typical-Workflow"><span class="toc-number">4.3.</span> <span class="toc-text">agentv2: A Typical Workflow</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#agentv3-Migration-to-Agent-Architecture"><span class="toc-number">4.4.</span> <span class="toc-text">agentv3: Migration to Agent Architecture</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#9-Rounds-of-Review-After-Migration"><span class="toc-number">4.5.</span> <span class="toc-text">9 Rounds of Review After Migration</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Cold-Start-4-Layer-Cascading-Bug"><span class="toc-number">4.6.</span> <span class="toc-text">Cold Start 4-Layer Cascading Bug</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Ghost-MCP-Query-%E2%80%93-Async-Lifecycle-Mismatch"><span class="toc-number">4.7.</span> <span class="toc-text">Ghost MCP Query – Async Lifecycle Mismatch</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Part-3-Three-Key-Engineering-Decisions"><span class="toc-number">5.</span> <span class="toc-text">Part 3: Three Key Engineering Decisions</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#Decision-1-Scene-Classification-%E2%80%93-From-Full-Injection-to-On-Demand-Loading"><span class="toc-number">5.1.</span> <span class="toc-text">Decision 1: Scene Classification – From Full Injection to On-Demand Loading</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Decision-2-Artifact-Store-%E2%80%93-Controlling-Data-Volume-Returned-to-the-LLM"><span class="toc-number">5.2.</span> <span class="toc-text">Decision 2: Artifact Store – Controlling Data Volume Returned to the LLM</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Decision-3-Three-Layer-Verification-%E2%80%93-Lessons-from-Real-Misjudgments"><span class="toc-number">5.3.</span> <span class="toc-text">Decision 3: Three-Layer Verification – Lessons from Real Misjudgments</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Part-4-Why-Not-Use-a-Standard-Skill-System"><span class="toc-number">6.</span> <span class="toc-text">Part 4: Why Not Use a Standard Skill System?</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#The-Design-Choice-from-SOP-to-YAML-Skills"><span class="toc-number">6.1.</span> <span class="toc-text">The Design Choice from SOP to YAML Skills</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Why-Not-Expose-Each-Skill-as-an-Independent-MCP-Tool"><span class="toc-number">6.2.</span> <span class="toc-text">Why Not Expose Each Skill as an Independent MCP Tool?</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Skill-System-Structure"><span class="toc-number">6.3.</span> <span class="toc-text">Skill System Structure</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Layered-Results"><span class="toc-number">6.4.</span> <span class="toc-text">Layered Results</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Step-Types"><span class="toc-number">6.5.</span> <span class="toc-text">Step Types</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Domain-Skill-Examples"><span class="toc-number">6.6.</span> <span class="toc-text">Domain Skill Examples</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#Consumer-Jank-Detection-%E2%80%93-Framework-Labels-x3D-User-Perception"><span class="toc-number">6.6.1.</span> <span class="toc-text">Consumer Jank Detection – Framework Labels !&#x3D; User Perception</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#Blocking-Chain-Analysis-%E2%80%93-Cross-Thread-Cross-Process-Root-Cause-Tracing"><span class="toc-number">6.6.2.</span> <span class="toc-text">Blocking Chain Analysis – Cross-Thread, Cross-Process Root Cause Tracing</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#Flutter-Architecture-Branching-%E2%80%93-Different-Rendering-Modes-Require-Different-Analysis-Logic"><span class="toc-number">6.6.3.</span> <span class="toc-text">Flutter Architecture Branching – Different Rendering Modes Require Different Analysis Logic</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#Vendor-Overrides-%E2%80%93-Same-Metric-Has-Different-Field-Names-on-Different-Platforms"><span class="toc-number">6.6.4.</span> <span class="toc-text">Vendor Overrides – Same Metric Has Different Field Names on Different Platforms</span></a></li></ol></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Part-5-SQL-Engineering"><span class="toc-number">7.</span> <span class="toc-text">Part 5: SQL Engineering</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#SQL-Query-Patterns-Time-Interval-JOINs-and-Recursive-Bucketing"><span class="toc-number">7.1.</span> <span class="toc-text">SQL Query Patterns: Time Interval JOINs and Recursive Bucketing</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Perfetto-Stdlib-Reuse"><span class="toc-number">7.2.</span> <span class="toc-text">Perfetto Stdlib Reuse</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#SQL-Schema-Index-Letting-Claude-Know-What-Tables-Are-Available"><span class="toc-number">7.3.</span> <span class="toc-text">SQL Schema Index: Letting Claude Know What Tables Are Available</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#SQL-Result-Compression"><span class="toc-number">7.4.</span> <span class="toc-text">SQL Result Compression</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#SQL-Error-Correction-Learning"><span class="toc-number">7.5.</span> <span class="toc-text">SQL Error-Correction Learning</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Part-6-The-Evolution-of-the-Development-Process-Itself"><span class="toc-number">8.</span> <span class="toc-text">Part 6: The Evolution of the Development Process Itself</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#Stages-of-AI-Assisted-Development"><span class="toc-number">8.1.</span> <span class="toc-text">Stages of AI-Assisted Development</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#My-Actual-Evolution"><span class="toc-number">8.2.</span> <span class="toc-text">My Actual Evolution</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Correspondence-with-SmartPerfetto%E2%80%99s-Architecture"><span class="toc-number">8.3.</span> <span class="toc-text">Correspondence with SmartPerfetto’s Architecture</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Conclusion"><span class="toc-number">9.</span> <span class="toc-text">Conclusion</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#Future-Directions"><span class="toc-number">9.1.</span> <span class="toc-text">Future Directions</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#SmartPerfetto-Discussion-Group"><span class="toc-number">10.</span> <span class="toc-text">SmartPerfetto Discussion Group</span></a></li></ol>
             </div>
         <!-- sidebar -->
         <div class="sidebar sidebar-hide">
@@ -1213,14 +1213,6 @@ loading="lazy"             decoding="async"
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">05/04</span>
-            <a class="archive-post-title" href="/en/2026/05/04/Android-Perfetto-12-Trace-Dataflow-And-Loss/">Android Perfetto Series 12: Trace Dataflow and Data Loss Troubleshooting</a>
-        </li>
-        <li class="archive-post-item">
-            <span class="archive-post-date">05/04</span>
-            <a class="archive-post-title" href="/en/2026/05/04/Android-Perfetto-14-Native-Heap-Heapprofd/">Android Perfetto Series 14: heapprofd and Memory Profiling</a>
-        </li>
-        <li class="archive-post-item">
-            <span class="archive-post-date">05/04</span>
             <a class="archive-post-title" href="/en/2026/05/04/Android-Perfetto-11-PerfettoSQL-TraceProcessor-Automation/">Android Perfetto Series 11: PerfettoSQL, Trace Processor, and Regression Detection</a>
         </li>
         <li class="archive-post-item">
@@ -1229,11 +1221,19 @@ loading="lazy"             decoding="async"
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">05/04</span>
+            <a class="archive-post-title" href="/en/2026/05/04/Android-Perfetto-12-Trace-Dataflow-And-Loss/">Android Perfetto Series 12: Trace Dataflow and Data Loss Troubleshooting</a>
+        </li>
+        <li class="archive-post-item">
+            <span class="archive-post-date">05/04</span>
+            <a class="archive-post-title" href="/en/2026/05/04/Android-Perfetto-14-Native-Heap-Heapprofd/">Android Perfetto Series 14: heapprofd and Memory Profiling</a>
+        </li>
+        <li class="archive-post-item">
+            <span class="archive-post-date">05/04</span>
             <a class="archive-post-title" href="/en/2026/05/04/Android-Perfetto-15-Boot-And-Long-Running-Field-Tracing/">Android Perfetto Series 15: Boot Traces, Long-Running Field Traces, and Capturing Intermittent Problems</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">05/04</span>
-            <a class="archive-post-title" href="/en/2026/05/04/Android-Perfetto-17-Engineering-Domain-And-Platform-Tracing/">Android Perfetto Series 17: Domain Automation, Issue Checklists, and Platform Infrastructure</a>
+            <a class="archive-post-title" href="/en/2026/05/04/Android-Perfetto-18-Input-Response-Latency/">Android Perfetto Series 18: Response Latency in Practice, from Input Events to First-Frame Feedback</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">05/04</span>
@@ -1241,7 +1241,7 @@ loading="lazy"             decoding="async"
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">05/04</span>
-            <a class="archive-post-title" href="/en/2026/05/04/Android-Perfetto-18-Input-Response-Latency/">Android Perfetto Series 18: Response Latency in Practice, from Input Events to First-Frame Feedback</a>
+            <a class="archive-post-title" href="/en/2026/05/04/Android-Perfetto-17-Engineering-Domain-And-Platform-Tracing/">Android Perfetto Series 17: Domain Automation, Issue Checklists, and Platform Infrastructure</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">04/29</span>
@@ -1300,23 +1300,19 @@ loading="lazy"             decoding="async"
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">02/08</span>
+            <a class="archive-post-title" href="/en/2025/02/08/Android-ANR-02-How-to-analysis-ANR/">Android ANR Series 2: ANR Analysis Methodology and Key Logs</a>
+        </li>
+        <li class="archive-post-item">
+            <span class="archive-post-date">02/08</span>
             <a class="archive-post-title" href="/en/2025/02/08/Android-ANR-01-ANR-Design/">Android ANR Series 1: Understanding Android ANR Design Philosophy</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">02/08</span>
             <a class="archive-post-title" href="/en/2025/02/08/Android-ANR-03-ANR-Case-Share/">Android ANR Series 3 - ANR Case Studies</a>
         </li>
-        <li class="archive-post-item">
-            <span class="archive-post-date">02/08</span>
-            <a class="archive-post-title" href="/en/2025/02/08/Android-ANR-02-How-to-analysis-ANR/">Android ANR Series 2: ANR Analysis Methodology and Key Logs</a>
-        </li>
                 </ul>
             <div class="archive-year"> 2024 </div>
             <ul class="year-list">
-        <li class="archive-post-item">
-            <span class="archive-post-date">05/21</span>
-            <a class="archive-post-title" href="/en/2024/05/21/Android-Perfetto-01-What-is-perfetto/">Android Perfetto Series 1: Introduction to Perfetto</a>
-        </li>
         <li class="archive-post-item">
             <span class="archive-post-date">05/21</span>
             <a class="archive-post-title" href="/en/2024/05/21/Android-Perfetto-02-how-to-get-perfetto/">Android Perfetto Series 2: Capturing Perfetto Traces</a>
@@ -1324,6 +1320,10 @@ loading="lazy"             decoding="async"
         <li class="archive-post-item">
             <span class="archive-post-date">05/21</span>
             <a class="archive-post-title" href="/en/2024/05/21/Android-Perfetto-03-how-to-analysis-perfetto/">Android Perfetto Series 3: Familiarizing with the Perfetto View</a>
+        </li>
+        <li class="archive-post-item">
+            <span class="archive-post-date">05/21</span>
+            <a class="archive-post-title" href="/en/2024/05/21/Android-Perfetto-01-What-is-perfetto/">Android Perfetto Series 1: Introduction to Perfetto</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">03/27</span>
@@ -1353,11 +1353,11 @@ loading="lazy"             decoding="async"
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">03/13</span>
-            <a class="archive-post-title" href="/en/2022/03/13/android-systrace-cpu-state-sleep/">Systrace Thread CPU State Analysis Tips - Sleep and Uninterruptible Sleep</a>
+            <a class="archive-post-title" href="/en/2022/03/13/android-systrace-cpu-state-running/">Systrace Thread CPU State Analysis Tips - Running</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">03/13</span>
-            <a class="archive-post-title" href="/en/2022/03/13/android-systrace-cpu-state-running/">Systrace Thread CPU State Analysis Tips - Running</a>
+            <a class="archive-post-title" href="/en/2022/03/13/android-systrace-cpu-state-sleep/">Systrace Thread CPU State Analysis Tips - Sleep and Uninterruptible Sleep</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">01/21</span>
@@ -1404,11 +1404,11 @@ loading="lazy"             decoding="async"
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">04/24</span>
-            <a class="archive-post-title" href="/en/2021/04/24/android-systrace-smooth-in-action-3/">Android Systrace Smoothness in Action 3 - FAQs During Jank Analysis</a>
+            <a class="archive-post-title" href="/en/2021/04/24/android-systrace-smooth-in-action-2/">Android Systrace Smoothness in Action 2 - Case Analysis - MIUI Launcher Scroll Jank Analysis</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">04/24</span>
-            <a class="archive-post-title" href="/en/2021/04/24/android-systrace-smooth-in-action-2/">Android Systrace Smoothness in Action 2 - Case Analysis - MIUI Launcher Scroll Jank Analysis</a>
+            <a class="archive-post-title" href="/en/2021/04/24/android-systrace-smooth-in-action-3/">Android Systrace Smoothness in Action 3 - FAQs During Jank Analysis</a>
         </li>
                 </ul>
             <div class="archive-year"> 2020 </div>
@@ -1462,11 +1462,11 @@ loading="lazy"             decoding="async"
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">11/18</span>
-            <a class="archive-post-title" href="/en/2019/11/18/Android-App-Lunch-Optimize-NEW/">Complete Guide to Android App Startup Optimization</a>
+            <a class="archive-post-title" href="/en/2019/11/18/Android-App-Lunch-Optimize/">Comprehensive Record of Android App Startup Optimization</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">11/18</span>
-            <a class="archive-post-title" href="/en/2019/11/18/Android-App-Lunch-Optimize/">Comprehensive Record of Android App Startup Optimization</a>
+            <a class="archive-post-title" href="/en/2019/11/18/Android-App-Lunch-Optimize-NEW/">Complete Guide to Android App Startup Optimization</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">11/06</span>
@@ -1510,11 +1510,11 @@ loading="lazy"             decoding="async"
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">07/27</span>
-            <a class="archive-post-title" href="/en/2019/07/27/Android-Hardware-Layer-NEW/">Detailed Explanation of Hardware Layer in Android</a>
+            <a class="archive-post-title" href="/en/2019/07/27/Android-Hardware-Layer/">A Deep Dive into Hardware Layers in Android</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">07/27</span>
-            <a class="archive-post-title" href="/en/2019/07/27/Android-Hardware-Layer/">A Deep Dive into Hardware Layers in Android</a>
+            <a class="archive-post-title" href="/en/2019/07/27/Android-Hardware-Layer-NEW/">Detailed Explanation of Hardware Layer in Android</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">07/23</span>
@@ -1674,11 +1674,11 @@ loading="lazy"             decoding="async"
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">07/20</span>
-            <a class="archive-post-title" href="/en/2015/07/20/Android-Performance-Memory-Java/">Android Code Memory Optimization Suggestions - Java (Official)</a>
+            <a class="archive-post-title" href="/en/2015/07/20/Android-Performance-Memory-Google/">Android Code Memory Optimization Suggestions - Android (Official)</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">07/20</span>
-            <a class="archive-post-title" href="/en/2015/07/20/Android-Performance-Memory-Google/">Android Code Memory Optimization Suggestions - Android (Official)</a>
+            <a class="archive-post-title" href="/en/2015/07/20/Android-Performance-Memory-Java/">Android Code Memory Optimization Suggestions - Java (Official)</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">05/29</span>
@@ -1698,11 +1698,11 @@ loading="lazy"             decoding="async"
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">04/19</span>
-            <a class="archive-post-title" href="/en/2015/04/19/Android-Performance-Patterns-2/">Android Performance Patterns: Understanding Overdraw</a>
+            <a class="archive-post-title" href="/en/2015/04/19/Android-Performance-Patterns-4/">Android Performance Patterns: Profile GPU Rendering</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">04/19</span>
-            <a class="archive-post-title" href="/en/2015/04/19/Android-Performance-Patterns-4/">Android Performance Patterns: Profile GPU Rendering</a>
+            <a class="archive-post-title" href="/en/2015/04/19/Android-Performance-Patterns-2/">Android Performance Patterns: Understanding Overdraw</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">04/19</span>
@@ -1710,11 +1710,11 @@ loading="lazy"             decoding="async"
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">04/11</span>
-            <a class="archive-post-title" href="/en/2015/04/11/AndroidMemory-Open-Bitmap-Object-In-MAT/">Android Memory Optimization (3) - Viewing Original Bitmaps in MAT</a>
+            <a class="archive-post-title" href="/en/2015/04/11/AndroidMemory-Usage-Of-MAT-Pro/">Android Memory Optimization (2) - Advanced MAT Usage</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">04/11</span>
-            <a class="archive-post-title" href="/en/2015/04/11/AndroidMemory-Usage-Of-MAT-Pro/">Android Memory Optimization (2) - Advanced MAT Usage</a>
+            <a class="archive-post-title" href="/en/2015/04/11/AndroidMemory-Open-Bitmap-Object-In-MAT/">Android Memory Optimization (3) - Viewing Original Bitmaps in MAT</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">04/11</span>
@@ -1730,11 +1730,11 @@ loading="lazy"             decoding="async"
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">03/15</span>
-            <a class="archive-post-title" href="/en/2015/03/15/android-tips-round-up-5/">Android Tips Round-Up, Part 5</a>
+            <a class="archive-post-title" href="/en/2015/03/15/android-tips-round-up-4/">Android Tips Round-Up, Part 4</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">03/15</span>
-            <a class="archive-post-title" href="/en/2015/03/15/android-tips-round-up-4/">Android Tips Round-Up, Part 4</a>
+            <a class="archive-post-title" href="/en/2015/03/15/android-tips-round-up-5/">Android Tips Round-Up, Part 5</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">02/04</span>
@@ -1793,22 +1793,6 @@ loading="lazy"             decoding="async"
 
         <div class="sidebar-panel-tags">
     <div class="sidebar-tags-name">
-            <span class="sidebar-tag-name" data-tags="Yearly Recommendations">
-                <span class="iconfont-archer">&#xe606;</span>
-                Yearly Recommendations
-            </span>
-            <span class="sidebar-tag-name" data-tags="Startup">
-                <span class="iconfont-archer">&#xe606;</span>
-                Startup
-            </span>
-            <span class="sidebar-tag-name" data-tags="Memory">
-                <span class="iconfont-archer">&#xe606;</span>
-                Memory
-            </span>
-            <span class="sidebar-tag-name" data-tags="Android">
-                <span class="iconfont-archer">&#xe606;</span>
-                Android
-            </span>
             <span class="sidebar-tag-name" data-tags="100Years">
                 <span class="iconfont-archer">&#xe606;</span>
                 100Years
@@ -1829,17 +1813,25 @@ loading="lazy"             decoding="async"
                 <span class="iconfont-archer">&#xe606;</span>
                 Health Data
             </span>
+            <span class="sidebar-tag-name" data-tags="Yearly Recommendations">
+                <span class="iconfont-archer">&#xe606;</span>
+                Yearly Recommendations
+            </span>
+            <span class="sidebar-tag-name" data-tags="Startup">
+                <span class="iconfont-archer">&#xe606;</span>
+                Startup
+            </span>
+            <span class="sidebar-tag-name" data-tags="Memory">
+                <span class="iconfont-archer">&#xe606;</span>
+                Memory
+            </span>
+            <span class="sidebar-tag-name" data-tags="Android">
+                <span class="iconfont-archer">&#xe606;</span>
+                Android
+            </span>
             <span class="sidebar-tag-name" data-tags="Jank">
                 <span class="iconfont-archer">&#xe606;</span>
                 Jank
-            </span>
-            <span class="sidebar-tag-name" data-tags="Perfetto">
-                <span class="iconfont-archer">&#xe606;</span>
-                Perfetto
-            </span>
-            <span class="sidebar-tag-name" data-tags="Systrace">
-                <span class="iconfont-archer">&#xe606;</span>
-                Systrace
             </span>
             <span class="sidebar-tag-name" data-tags="Year in Review">
                 <span class="iconfont-archer">&#xe606;</span>
@@ -1849,17 +1841,49 @@ loading="lazy"             decoding="async"
                 <span class="iconfont-archer">&#xe606;</span>
                 Knowledge Planet
             </span>
+            <span class="sidebar-tag-name" data-tags="Perfetto">
+                <span class="iconfont-archer">&#xe606;</span>
+                Perfetto
+            </span>
+            <span class="sidebar-tag-name" data-tags="Systrace">
+                <span class="iconfont-archer">&#xe606;</span>
+                Systrace
+            </span>
+            <span class="sidebar-tag-name" data-tags="Essays">
+                <span class="iconfont-archer">&#xe606;</span>
+                Essays
+            </span>
+            <span class="sidebar-tag-name" data-tags="ANR">
+                <span class="iconfont-archer">&#xe606;</span>
+                ANR
+            </span>
             <span class="sidebar-tag-name" data-tags="Performance">
                 <span class="iconfont-archer">&#xe606;</span>
                 Performance
             </span>
-            <span class="sidebar-tag-name" data-tags="AOSP">
+            <span class="sidebar-tag-name" data-tags="Tools">
                 <span class="iconfont-archer">&#xe606;</span>
-                AOSP
+                Tools
+            </span>
+            <span class="sidebar-tag-name" data-tags="RenderThread">
+                <span class="iconfont-archer">&#xe606;</span>
+                RenderThread
+            </span>
+            <span class="sidebar-tag-name" data-tags="Linux">
+                <span class="iconfont-archer">&#xe606;</span>
+                Linux
             </span>
             <span class="sidebar-tag-name" data-tags="Framework">
                 <span class="iconfont-archer">&#xe606;</span>
                 Framework
+            </span>
+            <span class="sidebar-tag-name" data-tags="Java">
+                <span class="iconfont-archer">&#xe606;</span>
+                Java
+            </span>
+            <span class="sidebar-tag-name" data-tags="AOSP">
+                <span class="iconfont-archer">&#xe606;</span>
+                AOSP
             </span>
             <span class="sidebar-tag-name" data-tags="AIW">
                 <span class="iconfont-archer">&#xe606;</span>
@@ -1869,13 +1893,9 @@ loading="lazy"             decoding="async"
                 <span class="iconfont-archer">&#xe606;</span>
                 Open Source
             </span>
-            <span class="sidebar-tag-name" data-tags="Essays">
+            <span class="sidebar-tag-name" data-tags="DelayLoad">
                 <span class="iconfont-archer">&#xe606;</span>
-                Essays
-            </span>
-            <span class="sidebar-tag-name" data-tags="ANR">
-                <span class="iconfont-archer">&#xe606;</span>
-                ANR
+                DelayLoad
             </span>
             <span class="sidebar-tag-name" data-tags="Agent OS">
                 <span class="iconfont-archer">&#xe606;</span>
@@ -1889,25 +1909,21 @@ loading="lazy"             decoding="async"
                 <span class="iconfont-archer">&#xe606;</span>
                 Mobile OS
             </span>
-            <span class="sidebar-tag-name" data-tags="RenderThread">
+            <span class="sidebar-tag-name" data-tags="SQL">
                 <span class="iconfont-archer">&#xe606;</span>
-                RenderThread
+                SQL
             </span>
-            <span class="sidebar-tag-name" data-tags="Tools">
+            <span class="sidebar-tag-name" data-tags="TraceProcessor">
                 <span class="iconfont-archer">&#xe606;</span>
-                Tools
+                TraceProcessor
             </span>
-            <span class="sidebar-tag-name" data-tags="Linux">
+            <span class="sidebar-tag-name" data-tags="SDK">
                 <span class="iconfont-archer">&#xe606;</span>
-                Linux
+                SDK
             </span>
-            <span class="sidebar-tag-name" data-tags="Java">
+            <span class="sidebar-tag-name" data-tags="TraceEvent">
                 <span class="iconfont-archer">&#xe606;</span>
-                Java
-            </span>
-            <span class="sidebar-tag-name" data-tags="DelayLoad">
-                <span class="iconfont-archer">&#xe606;</span>
-                DelayLoad
+                TraceEvent
             </span>
             <span class="sidebar-tag-name" data-tags="Performance Optimization">
                 <span class="iconfont-archer">&#xe606;</span>
@@ -1957,41 +1973,9 @@ loading="lazy"             decoding="async"
                 <span class="iconfont-archer">&#xe606;</span>
                 heapprofd
             </span>
-            <span class="sidebar-tag-name" data-tags="SQL">
-                <span class="iconfont-archer">&#xe606;</span>
-                SQL
-            </span>
-            <span class="sidebar-tag-name" data-tags="TraceProcessor">
-                <span class="iconfont-archer">&#xe606;</span>
-                TraceProcessor
-            </span>
-            <span class="sidebar-tag-name" data-tags="SDK">
-                <span class="iconfont-archer">&#xe606;</span>
-                SDK
-            </span>
-            <span class="sidebar-tag-name" data-tags="TraceEvent">
-                <span class="iconfont-archer">&#xe606;</span>
-                TraceEvent
-            </span>
             <span class="sidebar-tag-name" data-tags="Field">
                 <span class="iconfont-archer">&#xe606;</span>
                 Field
-            </span>
-            <span class="sidebar-tag-name" data-tags="Camera">
-                <span class="iconfont-archer">&#xe606;</span>
-                Camera
-            </span>
-            <span class="sidebar-tag-name" data-tags="Audio">
-                <span class="iconfont-archer">&#xe606;</span>
-                Audio
-            </span>
-            <span class="sidebar-tag-name" data-tags="GPU">
-                <span class="iconfont-archer">&#xe606;</span>
-                GPU
-            </span>
-            <span class="sidebar-tag-name" data-tags="Power">
-                <span class="iconfont-archer">&#xe606;</span>
-                Power
             </span>
             <span class="sidebar-tag-name" data-tags="Input">
                 <span class="iconfont-archer">&#xe606;</span>
@@ -2001,25 +1985,37 @@ loading="lazy"             decoding="async"
                 <span class="iconfont-archer">&#xe606;</span>
                 Latency
             </span>
+            <span class="sidebar-tag-name" data-tags="GPU">
+                <span class="iconfont-archer">&#xe606;</span>
+                GPU
+            </span>
+            <span class="sidebar-tag-name" data-tags="Power">
+                <span class="iconfont-archer">&#xe606;</span>
+                Power
+            </span>
             <span class="sidebar-tag-name" data-tags="MAT">
                 <span class="iconfont-archer">&#xe606;</span>
                 MAT
             </span>
-            <span class="sidebar-tag-name" data-tags="Programmer">
+            <span class="sidebar-tag-name" data-tags="Camera">
                 <span class="iconfont-archer">&#xe606;</span>
-                Programmer
+                Camera
+            </span>
+            <span class="sidebar-tag-name" data-tags="Audio">
+                <span class="iconfont-archer">&#xe606;</span>
+                Audio
             </span>
             <span class="sidebar-tag-name" data-tags="HashMap">
                 <span class="iconfont-archer">&#xe606;</span>
                 HashMap
             </span>
+            <span class="sidebar-tag-name" data-tags="Programmer">
+                <span class="iconfont-archer">&#xe606;</span>
+                Programmer
+            </span>
             <span class="sidebar-tag-name" data-tags="Singleton">
                 <span class="iconfont-archer">&#xe606;</span>
                 Singleton
-            </span>
-            <span class="sidebar-tag-name" data-tags="Nexus">
-                <span class="iconfont-archer">&#xe606;</span>
-                Nexus
             </span>
             <span class="sidebar-tag-name" data-tags="Annual Recommendations">
                 <span class="iconfont-archer">&#xe606;</span>
@@ -2037,9 +2033,9 @@ loading="lazy"             decoding="async"
                 <span class="iconfont-archer">&#xe606;</span>
                 Local Models
             </span>
-            <span class="sidebar-tag-name" data-tags="AI Agent">
+            <span class="sidebar-tag-name" data-tags="Nexus">
                 <span class="iconfont-archer">&#xe606;</span>
-                AI Agent
+                Nexus
             </span>
             <span class="sidebar-tag-name" data-tags="Sharp Tools">
                 <span class="iconfont-archer">&#xe606;</span>
@@ -2048,6 +2044,10 @@ loading="lazy"             decoding="async"
             <span class="sidebar-tag-name" data-tags="Productivity">
                 <span class="iconfont-archer">&#xe606;</span>
                 Productivity
+            </span>
+            <span class="sidebar-tag-name" data-tags="AI Agent">
+                <span class="iconfont-archer">&#xe606;</span>
+                AI Agent
             </span>
             <span class="sidebar-tag-name" data-tags="SmartPerfetto">
                 <span class="iconfont-archer">&#xe606;</span>
@@ -2073,13 +2073,13 @@ loading="lazy"             decoding="async"
                 <span class="iconfont-archer">&#xe606;</span>
                 Process
             </span>
-            <span class="sidebar-tag-name" data-tags="Stutter">
-                <span class="iconfont-archer">&#xe606;</span>
-                Stutter
-            </span>
             <span class="sidebar-tag-name" data-tags="Overdraw">
                 <span class="iconfont-archer">&#xe606;</span>
                 Overdraw
+            </span>
+            <span class="sidebar-tag-name" data-tags="Stutter">
+                <span class="iconfont-archer">&#xe606;</span>
+                Stutter
             </span>
             <span class="sidebar-tag-name" data-tags="Reading Notes">
                 <span class="iconfont-archer">&#xe606;</span>
@@ -2089,33 +2089,33 @@ loading="lazy"             decoding="async"
                 <span class="iconfont-archer">&#xe606;</span>
                 The Programmer's Apprenticeship
             </span>
-            <span class="sidebar-tag-name" data-tags="Design Principles">
-                <span class="iconfont-archer">&#xe606;</span>
-                Design Principles
-            </span>
             <span class="sidebar-tag-name" data-tags="Testing">
                 <span class="iconfont-archer">&#xe606;</span>
                 Testing
             </span>
-            <span class="sidebar-tag-name" data-tags="Game Programming">
+            <span class="sidebar-tag-name" data-tags="Design Principles">
                 <span class="iconfont-archer">&#xe606;</span>
-                Game Programming
-            </span>
-            <span class="sidebar-tag-name" data-tags="Reading">
-                <span class="iconfont-archer">&#xe606;</span>
-                Reading
-            </span>
-            <span class="sidebar-tag-name" data-tags="Internet">
-                <span class="iconfont-archer">&#xe606;</span>
-                Internet
+                Design Principles
             </span>
             <span class="sidebar-tag-name" data-tags="User Experience">
                 <span class="iconfont-archer">&#xe606;</span>
                 User Experience
             </span>
+            <span class="sidebar-tag-name" data-tags="Internet">
+                <span class="iconfont-archer">&#xe606;</span>
+                Internet
+            </span>
             <span class="sidebar-tag-name" data-tags="Liqi">
                 <span class="iconfont-archer">&#xe606;</span>
                 Liqi
+            </span>
+            <span class="sidebar-tag-name" data-tags="Reading">
+                <span class="iconfont-archer">&#xe606;</span>
+                Reading
+            </span>
+            <span class="sidebar-tag-name" data-tags="Game Programming">
+                <span class="iconfont-archer">&#xe606;</span>
+                Game Programming
             </span>
             <span class="sidebar-tag-name" data-tags="Community">
                 <span class="iconfont-archer">&#xe606;</span>
@@ -2139,33 +2139,33 @@ loading="lazy"             decoding="async"
 
         <div class="sidebar-panel-categories">
     <div class="sidebar-categories-name">
-        <span class="sidebar-category-name" data-categories="Casual Notes">
-            <span class="iconfont-archer">&#xe60a;</span>
-            Casual Notes
-        </span>
         <span class="sidebar-category-name" data-categories="Product">
             <span class="iconfont-archer">&#xe60a;</span>
             Product
+        </span>
+        <span class="sidebar-category-name" data-categories="Casual Notes">
+            <span class="iconfont-archer">&#xe60a;</span>
+            Casual Notes
         </span>
         <span class="sidebar-category-name" data-categories="Reading Notes">
             <span class="iconfont-archer">&#xe60a;</span>
             Reading Notes
         </span>
-        <span class="sidebar-category-name" data-categories="Essays">
-            <span class="iconfont-archer">&#xe60a;</span>
-            Essays
-        </span>
         <span class="sidebar-category-name" data-categories="Android">
             <span class="iconfont-archer">&#xe60a;</span>
             Android
         </span>
-        <span class="sidebar-category-name" data-categories="AI">
+        <span class="sidebar-category-name" data-categories="Essays">
             <span class="iconfont-archer">&#xe60a;</span>
-            AI
+            Essays
         </span>
         <span class="sidebar-category-name" data-categories="Java">
             <span class="iconfont-archer">&#xe60a;</span>
             Java
+        </span>
+        <span class="sidebar-category-name" data-categories="AI">
+            <span class="iconfont-archer">&#xe60a;</span>
+            AI
         </span>
         <span class="sidebar-category-name" data-categories="Android Performance Optimization">
             <span class="iconfont-archer">&#xe60a;</span>

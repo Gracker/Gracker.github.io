@@ -11,16 +11,16 @@
                     <meta name="copyright" content="Gracker">
                       <meta name="keywords" content="Android,Performance,AndroidPerformance,性能,优化,性能优化,Perf,Flutter,Linux,LinuxPerformance,AndroidFramework,Framework,Android Performance,Flutter,Kotlin,Memory,内存,流畅性,卡顿,响应速度,Jank,Smooth,Android Framework,ANR,Crash,Dalvik,ART,Jetpack,Compose,Optimization,Startup,Perfetto,Systrace,RenderThread,Java,Responsiveness,Smoothness">
                           <meta name="description" content="Technical blog about Android system performance optimization">
-                          <meta name="description" content="SmartPerfetto Architecture Q&amp;A This article collects technical questions received after publishing From Trace to Insight: Harness Engineering in SmartPerfetto AI Agent and discusses them in Q&amp;">
+                          <meta name="description" content="After I published the SmartPerfetto architecture walkthrough, readers asked why I built a Skill system and what the agent still decides when the SQL is already written. I’ve grouped the questions belo">
 <meta property="og:type" content="article">
 <meta property="og:title" content="SmartPerfetto Architecture Q&amp;A: 8 In-Depth Technical Questions">
 <meta property="og:url" content="https://androidperformance.com/en/2026/04/10/SmartPerfetto-Architecture-Deep-Dive-QA/index.html">
 <meta property="og:site_name" content="Android Performance">
-<meta property="og:description" content="SmartPerfetto Architecture Q&amp;A This article collects technical questions received after publishing From Trace to Insight: Harness Engineering in SmartPerfetto AI Agent and discusses them in Q&amp;">
+<meta property="og:description" content="After I published the SmartPerfetto architecture walkthrough, readers asked why I built a Skill system and what the agent still decides when the SQL is already written. I’ve grouped the questions belo">
 <meta property="og:locale" content="en_US">
 <meta property="og:image" content="https://androidperformance.com/en/images/smartperfetto-wechat-group.jpg">
 <meta property="article:published_time" content="2026-04-10T03:00:00.000Z">
-<meta property="article:modified_time" content="2026-11-02T18:10:16.755Z">
+<meta property="article:modified_time" content="2026-12-21T16:00:00.000Z">
 <meta property="article:author" content="Gracker">
 <meta property="article:tag" content="Android">
 <meta property="article:tag" content="Perfetto">
@@ -237,7 +237,7 @@ loading="lazy"             decoding="async"
 
                 <!-- 文章字数统计 -->
                     <div class="post-intro-read">
-                        <span>Word count: <span class="post-count word-count">11.2k</span>Reading time: <span class="post-count reading-time">70 min</span></span>
+                        <span>Word count: <span class="post-count word-count">11.3k</span>Reading time: <span class="post-count reading-time">70 min</span></span>
                     </div>
                 <div class="post-intro-meta">
                     <!-- 撰写日期 -->
@@ -303,9 +303,7 @@ loading="lazy"             decoding="async"
             <div class="container container-unloaded">
                 <main class="main post-page">
     <article class="article-entry">
-        <h1 id="SmartPerfetto-Architecture-Q-amp-A"><a href="#SmartPerfetto-Architecture-Q-amp-A" class="headerlink" title="SmartPerfetto Architecture Q&amp;A"></a>SmartPerfetto Architecture Q&amp;A</h1><blockquote>
-<p>This article collects technical questions received after publishing <a href="/en/2026/04/10/SmartPerfetto-Architecture-Deep-Dive/">From Trace to Insight: Harness Engineering in SmartPerfetto AI Agent</a> and discusses them in Q&amp;A format.</p>
-</blockquote>
+        <p>After I published <a href="/en/2026/04/10/SmartPerfetto-Architecture-Deep-Dive/">the SmartPerfetto architecture walkthrough</a>, readers asked why I built a Skill system and what the agent still decides when the SQL is already written. I’ve grouped the questions below so you can jump straight to the implementation you care about.</p>
 <span id="more"></span>
 
 <p><strong>Version note (reviewed October 2026):</strong> These answers explain the April 2026 design, pinned to <a target="_blank" rel="noopener" href="https://github.com/Gracker/SmartPerfetto/tree/f320686463e1e142610f8ad2f66a6d60a63c1ec4/backend"><code>f3206864</code></a>. Q8 lists 164 analysis definitions; the additional <code>_base.skill.yaml</code> template makes 165 files. Interfaces, thresholds, cache design, and timings here are historical, not current defaults or new test results. The project is now open source; consult the <a target="_blank" rel="noopener" href="https://github.com/Gracker/SmartPerfetto/tree/v1.16.1"><code>v1.16.1</code> documentation</a> for that version and the updated companion article for historical limits.</p>
@@ -378,7 +376,7 @@ loading="lazy"             decoding="async"
 <h3 id="Layer-1-Strategy-files-–-hard-constraints-alongside-soft-guidance"><a href="#Layer-1-Strategy-files-–-hard-constraints-alongside-soft-guidance" class="headerlink" title="Layer 1: Strategy files – hard constraints alongside soft guidance"></a>Layer 1: Strategy files – hard constraints alongside soft guidance</h3><p>Taking the scrolling analysis <code>scrolling.strategy.md</code> as an example, it defines multiple analysis phases, but the constraint strength differs across phases:</p>
 <p><strong>Strong prompt requirements (not execution-layer enforcement):</strong></p>
 <p>Phase 1.9 root cause deep drill is the most strictly constrained phase, with the strategy file using red circle markers and “prohibited” language:</p>
-<figure class="highlight markdown"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><span class="line"><span class="strong">**Phase 1.9 -- Root Cause Deep Drill (Red circle mandatory, cannot skip):**</span></span><br><span class="line"></span><br><span class="line">For each reason<span class="emphasis">_code accounting for &gt;15% in `batch_</span>frame<span class="emphasis">_root_</span>cause`,</span><br><span class="line">you <span class="strong">**must**</span> select the most severe frame for deep drilling.</span><br><span class="line"><span class="strong">**Prohibited:**</span> drawing conclusions solely from <span class="code">`batch_frame_root_cause`</span> statistical classifications.</span><br><span class="line"></span><br><span class="line">| Condition                     | Deep drill action                                   |</span><br><span class="line">| Any reason<span class="emphasis">_code Q4&gt;20%        | invoke_</span>skill(&quot;blocking<span class="emphasis">_chain_</span>analysis&quot;, ...)        |</span><br><span class="line">| binder<span class="emphasis">_overlap &gt;5ms           | invoke_</span>skill(&quot;binder<span class="emphasis">_root_</span>cause&quot;, ...)              |</span><br><span class="line">| ...</span><br></pre></td></tr></table></figure>
+<figure class="highlight markdown"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><span class="line"><span class="strong">**Phase 1.9 -- Root Cause Deep Drill (required):**</span></span><br><span class="line"></span><br><span class="line">For each reason<span class="emphasis">_code accounting for &gt;15% in `batch_</span>frame<span class="emphasis">_root_</span>cause`,</span><br><span class="line">you <span class="strong">**must**</span> select the most severe frame for deep drilling.</span><br><span class="line"><span class="strong">**Prohibited:**</span> drawing conclusions solely from <span class="code">`batch_frame_root_cause`</span> statistical classifications.</span><br><span class="line"></span><br><span class="line">| Condition                     | Deep drill action                                   |</span><br><span class="line">| Any reason<span class="emphasis">_code Q4&gt;20%        | invoke_</span>skill(&quot;blocking<span class="emphasis">_chain_</span>analysis&quot;, ...)        |</span><br><span class="line">| binder<span class="emphasis">_overlap &gt;5ms           | invoke_</span>skill(&quot;binder<span class="emphasis">_root_</span>cause&quot;, ...)              |</span><br><span class="line">| ...</span><br></pre></td></tr></table></figure>
 
 <p><strong>Soft guidance (suggested but skippable):</strong></p>
 <p>Phase 1.5 (architecture-aware branching) and Phase 1.7 (root cause branching) use suggestive language like “switch to” and “note,” allowing Claude to decide whether to execute based on actual data:</p>
@@ -450,7 +448,7 @@ loading="lazy"             decoding="async"
 <td>Optional</td>
 <td align="center">–</td>
 <td align="center">Not checked</td>
-<td align="center">None</td>
+<td align="center">Tool permissions and budgets still apply</td>
 </tr>
 <tr>
 <td>Phase 3 (comprehensive conclusion)</td>
@@ -461,7 +459,7 @@ loading="lazy"             decoding="async"
 </tr>
 </tbody></table>
 <p>Meanwhile, <code>general.strategy.md</code> (the fallback when no scene matches) is entirely soft guidance: it only provides a routing decision tree based on the user’s focus direction (CPU -&gt; cpu_analysis, memory -&gt; memory_analysis), with no mandatory phases. General still has tool, permission, budget, and enabled gate&#x2F;verifier constraints.</p>
-<h3 id="One-sentence-summary"><a href="#One-sentence-summary" class="headerlink" title="One-sentence summary"></a>One-sentence summary</h3><p>Strategy expresses requirements, the enabled Planning Gate checks for a plan, and Verifier provides post-hoc risk signals. The model can choose queries, but describing an action is different from logged execution returning valid data.</p>
+<h3 id="Q2-recap"><a href="#Q2-recap" class="headerlink" title="Q2 recap"></a>Q2 recap</h3><p>Strategy expresses requirements, the enabled Planning Gate checks for a plan, and Verifier provides post-hoc risk signals. The model can choose queries, but describing an action is different from logged execution returning valid data.</p>
 <hr>
 <h2 id="Q3-What’s-the-biggest-difference-between-Agent-and-Workflow-Where-are-the-Agent’s-capability-boundaries-and-what-determines-them"><a href="#Q3-What’s-the-biggest-difference-between-Agent-and-Workflow-Where-are-the-Agent’s-capability-boundaries-and-what-determines-them" class="headerlink" title="Q3: What’s the biggest difference between Agent and Workflow? Where are the Agent’s capability boundaries and what determines them?"></a>Q3: What’s the biggest difference between Agent and Workflow? Where are the Agent’s capability boundaries and what determines them?</h2><p><strong>Question context:</strong> In building our Agent, we went from initially assuming the Agent could understand and make decisions about every Skill given to it, to now having essentially hardcoded a decision tree in the Skills. The stepping stones along the way were always: “we assumed the Agent had capability X, but it didn’t,” causing its output to deviate from our expectations, so we kept adding boundaries to the Skills until it became a hardcoded Workflow.</p>
 <h3 id="The-essential-difference-Who-holds-decision-making-authority"><a href="#The-essential-difference-Who-holds-decision-making-authority" class="headerlink" title="The essential difference: Who holds decision-making authority"></a>The essential difference: Who holds decision-making authority</h3><p>Agent and Workflow aren’t two tools or two frameworks – they’re two ends of the same spectrum:</p>
@@ -554,7 +552,7 @@ loading="lazy"             decoding="async"
 <p>This table recommends responsibilities; it is not a measured model-reliability ranking. The question alone cannot establish the other system’s sole root cause without failure cases, tool contracts, and data coverage.</p>
 <h3 id="SmartPerfetto’s-approach-A-constraint-strength-spectrum"><a href="#SmartPerfetto’s-approach-A-constraint-strength-spectrum" class="headerlink" title="SmartPerfetto’s approach: A constraint strength spectrum"></a>SmartPerfetto’s approach: A constraint strength spectrum</h3><p>SmartPerfetto doesn’t choose between Agent and Workflow; instead, it sets different constraint strengths for different analysis phases (detailed in Q2). Here we re-examine this design from the “capability boundary” perspective:</p>
 <p><strong>Strong prompt requirement (Phase 1.9) – addressing observed skipped deep drills:</strong></p>
-<figure class="highlight markdown"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line"><span class="section"># Phase 1.9 in scrolling.strategy.md</span></span><br><span class="line"></span><br><span class="line"><span class="strong">**Phase 1.9 -- Root Cause Deep Drill (Red circle mandatory, cannot skip):**</span></span><br><span class="line"></span><br><span class="line">For each reason<span class="emphasis">_code accounting for &gt;15% in batch_</span>frame<span class="emphasis">_root_</span>cause,</span><br><span class="line">you <span class="strong">**must**</span> select the most severe frame for deep drilling.</span><br><span class="line"><span class="strong">**Prohibited:**</span> drawing conclusions solely from batch<span class="emphasis">_frame_</span>root<span class="emphasis">_cause statistical classifications.</span></span><br></pre></td></tr></table></figure>
+<figure class="highlight markdown"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line"><span class="section"># Phase 1.9 in scrolling.strategy.md</span></span><br><span class="line"></span><br><span class="line"><span class="strong">**Phase 1.9 -- Root Cause Deep Drill (required):**</span></span><br><span class="line"></span><br><span class="line">For each reason<span class="emphasis">_code accounting for &gt;15% in batch_</span>frame<span class="emphasis">_root_</span>cause,</span><br><span class="line">you <span class="strong">**must**</span> select the most severe frame for deep drilling.</span><br><span class="line"><span class="strong">**Prohibited:**</span> drawing conclusions solely from batch<span class="emphasis">_frame_</span>root<span class="emphasis">_cause statistical classifications.</span></span><br></pre></td></tr></table></figure>
 
 <p>Why strengthen the prompt? Because we found the Agent has a systematic bias: <strong>it tends to jump straight to conclusions after getting overview data, skipping the deep drill.</strong> Overview reason_code labels can be mistaken for conclusions. Without controlled evidence, this does not establish an internal cognitive-cost or path-dependency explanation.</p>
 <p><strong>Less prompt constraint (Phase 1.5) – using architecture information to guide selection:</strong></p>
@@ -578,7 +576,7 @@ loading="lazy"             decoding="async"
 <p><strong>Data collection borrows a Workflow-style organization.</strong> Strategy files express expert step requirements; model-driven calls remain distinct from program-controlled query&#x2F;branch execution. This is intentional.</p>
 <p>The key is understanding what the SOP covers and what it doesn’t:</p>
 <p><strong>What the SOP can cover (data collection) – what Strategy files do:</strong></p>
-<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line">scrolling.strategy.md:</span><br><span class="line">  Phase 1:   &quot;Invoke scrolling_analysis&quot;                &lt;- Hardcoded what data to collect</span><br><span class="line">  Phase 1.5: &quot;Flutter switches to flutter_scrolling_analysis&quot; &lt;- Hardcoded conditional branch</span><br><span class="line">  Phase 1.7: Condition table -&gt; deep drill actions      &lt;- Hardcoded if/then table</span><br><span class="line">  Phase 1.9: &quot;Red circle reason_code &gt;15% must deep drill&quot;  &lt;- Hardcoded mandatory items</span><br></pre></td></tr></table></figure>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line">scrolling.strategy.md:</span><br><span class="line">  Phase 1:   &quot;Invoke scrolling_analysis&quot;                &lt;- Hardcoded what data to collect</span><br><span class="line">  Phase 1.5: &quot;Flutter switches to flutter_scrolling_analysis&quot; &lt;- Hardcoded conditional branch</span><br><span class="line">  Phase 1.7: Condition table -&gt; deep drill actions      &lt;- Hardcoded if/then table</span><br><span class="line">  Phase 1.9: &quot;Investigate each reason_code above 15%&quot;  &lt;- Hardcoded mandatory items</span><br></pre></td></tr></table></figure>
 
 <p><strong>What the SOP does not fully cover (reasoning&#x2F;attribution) – where the Agent’s value lies:</strong></p>
 <figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">- Among 47 jank frames, which share the same root cause? (Data clustering)</span><br><span class="line">- Among 19 workload_heavy frames, which is &quot;most severe&quot; and worth deep drilling? (Priority judgment)</span><br><span class="line">- Deep drill reveals Binder blocking 23ms + thermal throttling simultaneously; what&#x27;s the causal direction? (Causal reasoning)</span><br><span class="line">- How should the final conclusion be organized? How to differentiate recommendations for App developers vs. platform engineers? (Expression decisions)</span><br></pre></td></tr></table></figure>
@@ -618,7 +616,7 @@ loading="lazy"             decoding="async"
 <p>The SOP addresses “what data to look at, at minimum, when analyzing scrolling issues” – this question has a deterministic answer, and using an SOP is correct. The Agent addresses “how to reason about causality and organize conclusions after getting the data” – the instance varies by trace and can combine rules, statistics, and model reasoning.</p>
 <p>Coming back to your concern that the Skills have become a Workflow: check each rule’s scope and evidence before treating that change as a step backward. Keep reliable collection and diagnostic rules fixed, and allow exploration where coverage is incomplete.</p>
 <p>This allocation does not prevent SOPs from supporting reasoning. Clustering, severity ranking, rule-based diagnosis, and formatting can be programmed. Validated deterministic diagnoses can be useful outputs. Distinguish observations, rule judgments, and hypotheses with provenance instead of forbidding tool conclusions merely to preserve the Agent label.</p>
-<h3 id="One-sentence-summary-1"><a href="#One-sentence-summary-1" class="headerlink" title="One-sentence summary"></a>One-sentence summary</h3><p>Agent and Workflow mainly differ in how decision authority is allocated. Measure reliability on the target task, use failure types to decide what to program and what to delegate to a model, and retain an exit for insufficient evidence.</p>
+<h3 id="Q3-recap"><a href="#Q3-recap" class="headerlink" title="Q3 recap"></a>Q3 recap</h3><p>Agent and Workflow mainly differ in how decision authority is allocated. Measure reliability on the target task, use failure types to decide what to program and what to delegate to a model, and retain an exit for insufficient evidence.</p>
 <hr>
 <h2 id="Q4-Does-the-Agent-architecture-need-improvement-from-a-business-perspective"><a href="#Q4-Does-the-Agent-architecture-need-improvement-from-a-business-perspective" class="headerlink" title="Q4: Does the Agent architecture need improvement from a business perspective?"></a>Q4: Does the Agent architecture need improvement from a business perspective?</h2><p><strong>Question context:</strong> Agent architecture has gone through different designs and evolutions – from the initial ReAct architecture to LangGraph’s node-based architecture. How do different Agent architecture designs affect it? When building your own business Agent, should you consider the architecture’s impact on Agent performance? For example, SmartPerfetto has added different Skill loading modes on top of the Claude Agent SDK based on business understanding.</p>
 <h3 id="Essential-differences-of-three-mainstream-architectures"><a href="#Essential-differences-of-three-mainstream-architectures" class="headerlink" title="Essential differences of three mainstream architectures"></a>Essential differences of three mainstream architectures</h3><p>These names describe different layers rather than mutually exclusive approaches. ReAct is a reasoning&#x2F;action pattern, LangGraph is a stateful graph orchestration framework, and Claude Agent SDK is a runtime library providing agent loops and tool integration.</p>
@@ -654,12 +652,12 @@ loading="lazy"             decoding="async"
 <p>The SDK yields iterable messages; SmartPerfetto converts them into frontend SSE. That website connection is not entirely provided automatically by the SDK. Selection should also consider persistence, recovery, tool permissions, deployment, cost, and observability.</p>
 <h3 id="Key-business-driven-architectural-designs"><a href="#Key-business-driven-architectural-designs" class="headerlink" title="Key business-driven architectural designs"></a>Key business-driven architectural designs</h3><p>The following are architectural improvements SmartPerfetto made based on business understanding, each directly corresponding to a business problem:</p>
 <p><strong>1. Conditional tool loading – reduce the Agent’s decision space</strong></p>
-<p>SmartPerfetto has up to 20 MCP tools total (9 always-on + 11 conditionally injected), but only a subset is injected per analysis:</p>
+<p>In this version, full mode offers 9 tools by default and up to 11 more depending on context. The sketch below shows nine conditional tools. The <a target="_blank" rel="noopener" href="https://github.com/Gracker/SmartPerfetto/blob/f320686463e1e142610f8ad2f66a6d60a63c1ec4/backend/src/agentv3/claudeMcpServer.ts#L1819-L1844">implementation</a> also checks <code>write_analysis_note</code> and <code>fetch_artifact</code>.</p>
 <figure class="highlight typescript"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// claudeMcpServer.ts -- switch tool sets by mode</span></span><br><span class="line"></span><br><span class="line"><span class="keyword">if</span> (options.<span class="property">lightweight</span>) &#123;</span><br><span class="line">  <span class="comment">// Factual queries (e.g., &quot;what&#x27;s the frame rate&quot;): only 3 tools</span></span><br><span class="line">  toolEntries = [executeSql, invokeSkill, lookupSqlSchema];</span><br><span class="line">&#125; <span class="keyword">else</span> &#123;</span><br><span class="line">  <span class="comment">// Full analysis: 9 always-on (incl. recall_patterns) + conditionally inject by context</span></span><br><span class="line">  <span class="comment">// Comparison mode -&gt; inject compare_skill, execute_sql_on, get_comparison_context</span></span><br><span class="line">  <span class="comment">// Hypothesis management -&gt; inject submit_hypothesis, resolve_hypothesis, flag_uncertainty</span></span><br><span class="line">  <span class="comment">// Planning tools -&gt; inject submit_plan, update_plan_phase, revise_plan</span></span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
 
 <p><strong>Business reason:</strong> Removing irrelevant tools can reduce context and unnecessary calls, but tool count versus selection accuracy needs task-specific evaluation rather than a universal rule.</p>
 <p><strong>2. Sub-Agent scene gating – avoid unnecessary parallel overhead</strong></p>
-<figure class="highlight typescript"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// claudeAgentDefinitions.ts -- only enable sub-agents in complex scenarios</span></span><br><span class="line"></span><br><span class="line"><span class="keyword">const</span> <span class="variable constant_">ORCHESTRATOR_ONLY_TOOLS</span> = <span class="keyword">new</span> <span class="title class_">Set</span>([</span><br><span class="line">  <span class="string">&#x27;submit_plan&#x27;</span>, <span class="string">&#x27;update_plan_phase&#x27;</span>, <span class="string">&#x27;revise_plan&#x27;</span>,</span><br><span class="line">  <span class="string">&#x27;submit_hypothesis&#x27;</span>, <span class="string">&#x27;resolve_hypothesis&#x27;</span>, <span class="string">&#x27;flag_uncertainty&#x27;</span>,</span><br><span class="line">  <span class="string">&#x27;recall_patterns&#x27;</span>,</span><br><span class="line">  <span class="string">&#x27;compare_skill&#x27;</span>, <span class="string">&#x27;execute_sql_on&#x27;</span>, <span class="string">&#x27;get_comparison_context&#x27;</span>,</span><br><span class="line">]);</span><br><span class="line"></span><br><span class="line"><span class="comment">// Sub-agents only get data collection tools, not planning/hypothesis tools</span></span><br><span class="line"><span class="comment">// Design principle: sub-agents collect evidence, orchestrator makes diagnosis</span></span><br></pre></td></tr></table></figure>
+<figure class="highlight typescript"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// claudeAgentDefinitions.ts -- only enable sub-agents in complex scenarios</span></span><br><span class="line"></span><br><span class="line"><span class="comment">// These restrictions govern who can call a tool. The earlier list governs when it is registered.</span></span><br><span class="line"><span class="keyword">const</span> <span class="variable constant_">ORCHESTRATOR_ONLY_TOOLS</span> = <span class="keyword">new</span> <span class="title class_">Set</span>([</span><br><span class="line">  <span class="string">&#x27;submit_plan&#x27;</span>, <span class="string">&#x27;update_plan_phase&#x27;</span>, <span class="string">&#x27;revise_plan&#x27;</span>,</span><br><span class="line">  <span class="string">&#x27;submit_hypothesis&#x27;</span>, <span class="string">&#x27;resolve_hypothesis&#x27;</span>, <span class="string">&#x27;flag_uncertainty&#x27;</span>,</span><br><span class="line">  <span class="string">&#x27;recall_patterns&#x27;</span>,</span><br><span class="line">  <span class="string">&#x27;compare_skill&#x27;</span>, <span class="string">&#x27;execute_sql_on&#x27;</span>, <span class="string">&#x27;get_comparison_context&#x27;</span>,</span><br><span class="line">]);</span><br><span class="line"></span><br><span class="line"><span class="comment">// Sub-agents only get data collection tools, not planning/hypothesis tools</span></span><br><span class="line"><span class="comment">// Design principle: sub-agents collect evidence, orchestrator makes diagnosis</span></span><br></pre></td></tr></table></figure>
 
 <table>
 <thead>
@@ -690,7 +688,7 @@ loading="lazy"             decoding="async"
 </blockquote>
 <p><strong>3. Lightweight vs Full dual mode – quick Q&amp;A doesn’t go through the full pipeline</strong></p>
 <p>For queries classified quick without a forced-full condition, the runtime can skip the full Planning -&gt; Skill -&gt; Verification pipeline. SmartPerfetto’s <code>ClaudeRuntime</code> performs complexity classification at the entry point:</p>
-<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">analyze</span>(query)</span><br><span class="line">  |</span><br><span class="line">queryComplexity === <span class="string">&#x27;quick&#x27;</span></span><br><span class="line">  -&gt; <span class="built_in">analyzeQuick</span>(): <span class="number">3</span> tools, no Planning Gate, no Verifier</span><br><span class="line">  -&gt; Directly answers factual questions</span><br><span class="line"></span><br><span class="line">queryComplexity === <span class="string">&#x27;full&#x27;</span></span><br><span class="line">  -&gt; Full pipeline: Planning -&gt; Skill -&gt; Verification -&gt; Correction</span><br><span class="line">  -&gt; Systematic analysis</span><br></pre></td></tr></table></figure>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><span class="line">analyze(query)</span><br><span class="line">  |</span><br><span class="line">queryComplexity === &#x27;quick&#x27;</span><br><span class="line">  -&gt; analyzeQuick(): 3 tools, no Planning Gate, no Verifier</span><br><span class="line">  -&gt; Directly answers factual questions</span><br><span class="line"></span><br><span class="line">queryComplexity === &#x27;full&#x27;</span><br><span class="line">  -&gt; Full pipeline: Planning -&gt; Skill -&gt; Verification -&gt; Correction</span><br><span class="line">  -&gt; Systematic analysis</span><br></pre></td></tr></table></figure>
 
 <p><strong>Business reason:</strong> A significant proportion of user questions are factual queries (“what’s the frame rate,” “is there an ANR”), and running the full pipeline would unnecessarily increase latency.</p>
 <p>These are configuration sketches, not executable TypeScript. <code>classifyQueryComplexity</code> first forces full for selection, reference traces, existing findings, prior full analysis, and scrolling&#x2F;startup&#x2F;anr&#x2F;interaction&#x2F;scroll-response scenes. Remaining queries use Haiku classification, falling back to full on failure&#x2F;timeout. “What is the frame rate?” or “Is there an ANR?” may match a forced-full scene; short wording does not guarantee quick mode. Quick lacking the full verifier does not validate its answer.</p>
@@ -701,7 +699,7 @@ loading="lazy"             decoding="async"
 <li>Use tool records and returned data to establish execution. Runtime checks should also validate numbers, sources, entities, time windows, and causal evidence. Textual hints are supplementary.</li>
 <li>Choose tool sets and depth by complexity, while keeping missing-data, failure, and uncertainty outcomes in the fast path.</li>
 </ol>
-<h3 id="One-sentence-summary-2"><a href="#One-sentence-summary-2" class="headerlink" title="One-sentence summary"></a>One-sentence summary</h3><p>Architecture selection involves both business needs and runtime constraints. ReAct can be implemented in different frameworks, and LangGraph supports cycles and dynamic routing. This records SmartPerfetto’s SDK choice and application constraints, not a claim that another framework only handles fixed workflows.</p>
+<h3 id="Q4-recap"><a href="#Q4-recap" class="headerlink" title="Q4 recap"></a>Q4 recap</h3><p>Architecture selection involves both business needs and runtime constraints. ReAct can be implemented in different frameworks, and LangGraph supports cycles and dynamic routing. This records SmartPerfetto’s SDK choice and application constraints, not a claim that another framework only handles fixed workflows.</p>
 <hr>
 <h2 id="Q5-How-should-a-performance-AI-agent-handle-scene-recognition"><a href="#Q5-How-should-a-performance-AI-agent-handle-scene-recognition" class="headerlink" title="Q5: How should a performance AI agent handle scene recognition?"></a>Q5: How should a performance AI agent handle scene recognition?</h2><p><strong>Question context:</strong> We want to do scene recognition and route to the correct Skill. When building this, should we rely more on “user utterance” or “logs,” or is there a better approach? Several paths for scene recognition each have issues: code matching (keyword matching leads to results that are too broad or too narrow), LLM understanding (LLM understanding isn’t necessarily accurate), log reconstruction (can filter for scrolling presence, but that may not be what the user cares about).</p>
 <h3 id="SmartPerfetto’s-approach-Three-signal-layers-with-clear-division-of-labor"><a href="#SmartPerfetto’s-approach-Three-signal-layers-with-clear-division-of-labor" class="headerlink" title="SmartPerfetto’s approach: Three signal layers with clear division of labor"></a>SmartPerfetto’s approach: Three signal layers with clear division of labor</h3><p>SmartPerfetto’s scene recognition doesn’t rely on a single signal source but uses three signal layers working together, each solving a different problem:</p>
@@ -760,8 +758,8 @@ loading="lazy"             decoding="async"
 <td>Similar to Standard but with Composition phase</td>
 </tr>
 </tbody></table>
-<p>Architecture detection calls <code>rendering_pipeline_detection</code> to collect and score signals. TypeScript still contains if&#x2F;else mappings from pipeline IDs to broad types plus fallback handling. <code>architectureDetector.ts</code> can fall back to STANDARD with 0.5 confidence on failure&#x2F;missing results; that is neither successful identification nor a calibrated 50% probability. Pipeline labels are heuristic classifications, not independent architecture ground truth.</p>
-<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"><span class="function">rendering_pipeline_detection <span class="title">skill</span> <span class="params">(SQL)</span></span></span><br><span class="line"><span class="function">  -&gt; Collect thread <span class="title">signals</span> <span class="params">(<span class="number">1.u</span>i / <span class="number">1.</span>raster / CrRendererMain / RenderThread ...)</span></span></span><br><span class="line"><span class="function">  -&gt; Pipeline <span class="title">scoring</span> <span class="params">(FLUTTER_TEXTUREVIEW / WEBVIEW_BLINK / ANDROID_VIEW_STANDARD ...)</span></span></span><br><span class="line"><span class="function">  -&gt; architectureDetector.ts maps to ArchitectureInfo type</span></span><br></pre></td></tr></table></figure>
+<p>The YAML Skill <code>rendering_pipeline_detection</code> collects signals, scores them and maps them to candidate pipelines. TypeScript still contains if&#x2F;else mappings from pipeline IDs to broad types plus fallback handling. <code>architectureDetector.ts</code> can fall back to STANDARD with 0.5 confidence on failure&#x2F;missing results; that is neither successful identification nor a calibrated 50% probability. Pipeline labels are heuristic classifications, not independent architecture ground truth.</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">rendering_pipeline_detection skill (SQL)</span><br><span class="line">  -&gt; Collect thread signals (1.ui / 1.raster / CrRendererMain / RenderThread ...)</span><br><span class="line">  -&gt; Pipeline scoring (FLUTTER_TEXTUREVIEW / WEBVIEW_BLINK / ANDROID_VIEW_STANDARD ...)</span><br><span class="line">  -&gt; architectureDetector.ts maps to ArchitectureInfo type</span><br></pre></td></tr></table></figure>
 
 <p>Detection results are injected into the system prompt (via templates like <code>arch-flutter.template.md</code>), and the Agent selects the corresponding analysis tools after seeing the architecture information.</p>
 <p><strong>Layer 3: Data completeness – capability register</strong></p>
@@ -783,10 +781,10 @@ loading="lazy"             decoding="async"
 <p><strong>3. Log reconstruction: Suitable as a supplementary signal for Layer 2</strong></p>
 <p>Logs can tell you “what’s in the trace” (whether scrolling events exist, whether ANR exists), but can’t tell you “what the user cares about.” SmartPerfetto’s data completeness probing plays exactly this role – it doesn’t participate in scene classification but provides the Agent with data availability information.</p>
 <p>Priority resolves which match wins, not whether it is correct. Compound patterns run first within each scene; a broad keyword in a higher-priority scene can still win. General handles no-match, not false-positive matches. Distinguish user intent from recorded events and evaluate LLM routing by accuracy, latency, and cost. A non-LLM scene classifier does not mean the adjacent quick&#x2F;full classifier also avoids models.</p>
-<h3 id="One-sentence-summary-3"><a href="#One-sentence-summary-3" class="headerlink" title="One-sentence summary"></a>One-sentence summary</h3><p>Intent routing, architecture identification, and data availability are different problems. Keyword routing is inspectable but can misroute; architecture scores and three-row probes are only clues. Keep correction paths and confirm analysis preconditions using the target process, time window, and actual data.</p>
+<h3 id="Q5-recap"><a href="#Q5-recap" class="headerlink" title="Q5 recap"></a>Q5 recap</h3><p>Intent routing, architecture identification, and data availability are different problems. Keyword routing is inspectable but can misroute; architecture scores and three-row probes are only clues. Keep correction paths and confirm analysis preconditions using the target process, time window, and actual data.</p>
 <hr>
 <h2 id="Q6-How-to-better-leverage-AI-autonomous-exploration-in-“deterministic-steps-AI-exploration”"><a href="#Q6-How-to-better-leverage-AI-autonomous-exploration-in-“deterministic-steps-AI-exploration”" class="headerlink" title="Q6: How to better leverage AI autonomous exploration in “deterministic steps + AI exploration”?"></a>Q6: How to better leverage AI autonomous exploration in “deterministic steps + AI exploration”?</h2><p><strong>Question context:</strong> We’ve found in production that when AI explores autonomously and drills into root causes, it tends to go off track and give incorrect results. For example, in the SmartPerfetto blog post example – after identifying RenderThread being blocked by Binder in the earlier steps (based on deterministic steps), are the subsequent hypothesis formations and validations pure AI, or do we give the AI some common causes as guidance for Binder blocking and let it investigate on its own?</p>
-<h3 id="First-answering-the-core-question-It’s-neither-pure-AI-nor-hardcoded-guidance"><a href="#First-answering-the-core-question-It’s-neither-pure-AI-nor-hardcoded-guidance" class="headerlink" title="First, answering the core question: It’s neither pure AI nor hardcoded guidance"></a>First, answering the core question: It’s neither pure AI nor hardcoded guidance</h3><p>SmartPerfetto’s approach is <strong>structured reasoning framework + on-demand knowledge injection</strong>:</p>
+<h3 id="Where-the-agent-can-explore-within-the-rules"><a href="#Where-the-agent-can-explore-within-the-rules" class="headerlink" title="Where the agent can explore within the rules"></a>Where the agent can explore within the rules</h3><p>SmartPerfetto’s approach is <strong>structured reasoning framework + on-demand knowledge injection</strong>:</p>
 <figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br></pre></td><td class="code"><pre><span class="line">Deterministic steps produce data</span><br><span class="line">  |</span><br><span class="line">Agent forms hypothesis (autonomous, but constrained by reasoning framework)</span><br><span class="line">  |</span><br><span class="line">Agent selects verification tool (autonomous, but guided by Strategy suggestions)</span><br><span class="line">  |</span><br><span class="line">Verification result feedback</span><br><span class="line">  |</span><br><span class="line">Hypothesis confirmed -&gt; go deeper / Hypothesis rejected -&gt; backtrack and change direction</span><br><span class="line">  |</span><br><span class="line">Verifier post-hoc check</span><br></pre></td></tr></table></figure>
 
 <p>Three key mechanisms make AI autonomous exploration more reliable:</p>
@@ -797,7 +795,7 @@ loading="lazy"             decoding="async"
 <figure class="highlight json"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line"><span class="punctuation">&#123;</span></span><br><span class="line">  <span class="attr">&quot;tool&quot;</span><span class="punctuation">:</span> <span class="string">&quot;resolve_hypothesis&quot;</span><span class="punctuation">,</span></span><br><span class="line">  <span class="attr">&quot;arguments&quot;</span><span class="punctuation">:</span> <span class="punctuation">&#123;</span></span><br><span class="line">    <span class="attr">&quot;hypothesisId&quot;</span><span class="punctuation">:</span> <span class="string">&quot;h1&quot;</span><span class="punctuation">,</span></span><br><span class="line">    <span class="attr">&quot;status&quot;</span><span class="punctuation">:</span> <span class="string">&quot;rejected&quot;</span><span class="punctuation">,</span></span><br><span class="line">    <span class="attr">&quot;evidence&quot;</span><span class="punctuation">:</span> <span class="string">&quot;Illustration: no matching remote scheduling wait; another wait needs separate investigation&quot;</span></span><br><span class="line">  <span class="punctuation">&#125;</span></span><br><span class="line"><span class="punctuation">&#125;</span></span><br></pre></td></tr></table></figure>
 
 <p>Replace <code>h1</code> with the returned ID. Historical status permits only <code>confirmed</code>&#x2F;<code>rejected</code>, not <code>outcome: refined</code>; submission uses statement&#x2F;basis rather than description&#x2F;expected_evidence. Do not force either outcome when evidence is insufficient: preserve unresolved state, explain limits, and form a new hypothesis where appropriate. Resolution stores model-supplied evidence text; it does not run SQL to prove it.</p>
-<h3 id="Mechanism-2-Knowledge-injection-–-not-hardcoded-guidance-but-on-demand-domain-knowledge-loading"><a href="#Mechanism-2-Knowledge-injection-–-not-hardcoded-guidance-but-on-demand-domain-knowledge-loading" class="headerlink" title="Mechanism 2: Knowledge injection – not hardcoded guidance, but on-demand domain knowledge loading"></a>Mechanism 2: Knowledge injection – not hardcoded guidance, but on-demand domain knowledge loading</h3><blockquote>
+<h3 id="Mechanism-2-Load-domain-knowledge-on-demand"><a href="#Mechanism-2-Load-domain-knowledge-on-demand" class="headerlink" title="Mechanism 2: Load domain knowledge on demand"></a>Mechanism 2: Load domain knowledge on demand</h3><blockquote>
 <p>“Could we give the AI some common causes as guidance for Binder blocking?”</p>
 </blockquote>
 <p>Yes, but not hardcoded in Skills. Instead, it’s loaded <strong>on demand</strong> through the <code>lookup_knowledge</code> MCP tool. After discovering Binder blocking, the Agent can call:</p>
@@ -828,13 +826,13 @@ loading="lazy"             decoding="async"
 <li><strong>Use knowledge as investigative guidance</strong>: Versioned background knowledge is not evidence from the current trace; query the corresponding data.</li>
 <li><strong>Validate conclusions at runtime too</strong>: Check numbers, entities, references, time windows, and causal chains. Tool logs establish execution; text heuristics add signals. Labeled datasets and LLM Judges can aid offline evaluation, but a Judge is not independent ground truth.</li>
 </ol>
-<h3 id="One-sentence-summary-4"><a href="#One-sentence-summary-4" class="headerlink" title="One-sentence summary"></a>One-sentence summary</h3><p>Hypothesis records, retrieval, and reminders help organize exploration without guaranteeing correctness. Reliability still requires actual tool results, traceable evidence, and appropriate stopping conditions; keep insufficiently supported claims unresolved.</p>
+<h3 id="Q6-recap"><a href="#Q6-recap" class="headerlink" title="Q6 recap"></a>Q6 recap</h3><p>Hypothesis records, retrieval, and reminders help organize exploration without guaranteeing correctness. Reliability still requires actual tool results, traceable evidence, and appropriate stopping conditions; keep insufficiently supported claims unresolved.</p>
 <hr>
 <h2 id="Q7-How-is-the-Prompt-assembled-for-each-turn"><a href="#Q7-How-is-the-Prompt-assembled-for-each-turn" class="headerlink" title="Q7: How is the Prompt assembled for each turn?"></a>Q7: How is the Prompt assembled for each turn?</h2><p><strong>Question context:</strong> LLM Agent output quality depends heavily on system prompt design. How does SmartPerfetto construct the prompt for each analysis? How does the prompt change across different scenarios and different turns? How is the token budget controlled?</p>
 <h3 id="Overall-design-Four-tier-layered-assembly-cache-optimization"><a href="#Overall-design-Four-tier-layered-assembly-cache-optimization" class="headerlink" title="Overall design: Four-tier layered assembly + cache optimization"></a>Overall design: Four-tier layered assembly + cache optimization</h3><p><code>buildSystemPrompt()</code> organizes context at analysis start and in some correction paths; it does not rebuild the entire system prompt after every tool call. Relatively stable content goes first to increase reusable prefixes.</p>
 <p>The old source comment “above 1024 tokens it is automatically cached” is an oversimplification, not an API contract. <a target="_blank" rel="noopener" href="https://platform.claude.com/docs/en/build-with-claude/prompt-caching">Official Prompt caching documentation</a> distinguishes automatic caching configuration from explicit breakpoints. Request&#x2F;SDK behavior, model-specific minimum length, matching prefixes, and expiry all matter. Current documentation provides a default five-minute and optional one-hour TTL, separate from SDK session lifetime.</p>
 <p>The original <del>4000&#x2F;</del>800&#x2F;<del>400 cached-token and ~80%&#x2F;</del>18%&#x2F;~8% savings figures lack usage records and mix cache proportion with price savings. Caching does not remove logical context. Inspect <code>cache_creation_input_tokens</code>, <code>cache_read_input_tokens</code>, and ordinary input&#x2F;output separately, then calculate cost using the applicable model prices. Token figures in the structural diagram below are estimates.</p>
-<h3 id="Four-tier-assembly-structure"><a href="#Four-tier-assembly-structure" class="headerlink" title="Four-tier assembly structure"></a>Four-tier assembly structure</h3><figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br><span class="line">37</span><br><span class="line">38</span><br><span class="line">39</span><br><span class="line">40</span><br><span class="line">41</span><br><span class="line">42</span><br><span class="line">43</span><br><span class="line">44</span><br><span class="line">45</span><br><span class="line">46</span><br><span class="line">47</span><br><span class="line">48</span><br><span class="line">49</span><br><span class="line">50</span><br><span class="line">51</span><br><span class="line">52</span><br><span class="line">53</span><br><span class="line">54</span><br><span class="line">55</span><br><span class="line">56</span><br><span class="line">57</span><br><span class="line">58</span><br><span class="line">59</span><br><span class="line">60</span><br><span class="line">61</span><br><span class="line">62</span><br><span class="line">63</span><br><span class="line">64</span><br><span class="line">65</span><br><span class="line">66</span><br></pre></td><td class="code"><pre><span class="line"><span class="operator">+</span><span class="comment">-------------------------------------------------------+</span></span><br><span class="line"><span class="operator">|</span>  Tier <span class="number">1</span>: <span class="keyword">STATIC</span> (unchanged <span class="keyword">within</span> process lifetime)    <span class="operator">|</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">+</span><span class="comment">---------------------------------------------------+ |</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">|</span> prompt<span class="operator">-</span>role.template.md        (<span class="operator">~</span><span class="number">200</span> tokens)       <span class="operator">|</span> <span class="operator">|</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">|</span> <span class="operator">-</span><span class="operator">&gt;</span> Role definition: Android performance expert     <span class="operator">|</span> <span class="operator">|</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">+</span><span class="comment">---------------------------------------------------+ |</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">|</span> prompt<span class="operator">-</span>output<span class="operator">-</span>format.template.md (<span class="operator">~</span><span class="number">850</span> tokens)     <span class="operator">|</span> <span class="operator">|</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">|</span> <span class="operator">-</span><span class="operator">&gt;</span> Output format: [CRITICAL]<span class="operator">/</span>[HIGH]<span class="operator">/</span>[MEDIUM]<span class="operator">/</span>[LOW] <span class="operator">|</span> <span class="operator">|</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">|</span> <span class="operator">-</span><span class="operator">&gt;</span> Root cause reasoning chain format, Mermaid rules<span class="operator">|</span> <span class="operator">|</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">|</span> <span class="operator">-</span><span class="operator">&gt;</span> Slice nesting rules, CPU frequency estimation   <span class="operator">|</span> <span class="operator">|</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">+</span><span class="comment">---------------------------------------------------+ |</span></span><br><span class="line"><span class="operator">+</span><span class="comment">-------------------------------------------------------+</span></span><br><span class="line"><span class="operator">|</span>  Tier <span class="number">2</span>: <span class="keyword">PER</span><span class="operator">-</span>TRACE (stable <span class="keyword">within</span> same trace)          <span class="operator">|</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">+</span><span class="comment">---------------------------------------------------+ |</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">|</span> Architecture info          (<span class="operator">~</span><span class="number">150</span> tokens)            <span class="operator">|</span> <span class="operator">|</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">|</span> <span class="operator">-</span><span class="operator">&gt;</span> &quot;Flutter TextureView, confidence 92%&quot;            <span class="operator">|</span> <span class="operator">|</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">|</span> <span class="operator">-</span><span class="operator">&gt;</span> <span class="operator">+</span> arch<span class="operator">-</span>flutter.template.md architecture guide    <span class="operator">|</span> <span class="operator">|</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">+</span><span class="comment">---------------------------------------------------+ |</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">|</span> Focus application          (<span class="operator">~</span><span class="number">100</span> tokens)            <span class="operator">|</span> <span class="operator">|</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">|</span> <span class="operator">-</span><span class="operator">&gt;</span> &quot;com.example.app (primary focus), 456 frames&quot;    <span class="operator">|</span> <span class="operator">|</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">+</span><span class="comment">---------------------------------------------------+ |</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">|</span> Data completeness          (<span class="operator">~</span><span class="number">200</span> tokens, droppable) <span class="operator">|</span> <span class="operator">|</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">|</span> <span class="operator">-</span><span class="operator">&gt;</span> <span class="keyword">Only</span> reports missing<span class="operator">/</span>insufficient dimensions     <span class="operator">|</span> <span class="operator">|</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">+</span><span class="comment">---------------------------------------------------+ |</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">|</span> <span class="keyword">SQL</span> knowledge base <span class="keyword">ref</span>     (<span class="operator">~</span><span class="number">300</span> tokens, droppable) <span class="operator">|</span> <span class="operator">|</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">|</span> <span class="operator">-</span><span class="operator">&gt;</span> Tables<span class="operator">/</span>views<span class="operator">/</span>functions matched <span class="keyword">from</span> stdlib index <span class="operator">|</span> <span class="operator">|</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">+</span><span class="comment">---------------------------------------------------+ |</span></span><br><span class="line"><span class="operator">+</span><span class="comment">-------------------------------------------------------+</span></span><br><span class="line"><span class="operator">|</span>  Tier <span class="number">3</span>: <span class="keyword">PER</span><span class="operator">-</span>QUERY (changes <span class="keyword">with</span> scene<span class="operator">/</span>query)          <span class="operator">|</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">+</span><span class="comment">---------------------------------------------------+ |</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">|</span> Methodology <span class="operator">+</span> scene strategy (<span class="operator">~</span><span class="number">1200</span> tokens)         <span class="operator">|</span> <span class="operator">|</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">|</span> <span class="operator">-</span><span class="operator">&gt;</span> prompt<span class="operator">-</span>methodology.template.md                   <span class="operator">|</span> <span class="operator">|</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">|</span> <span class="operator">-</span><span class="operator">&gt;</span> &#123;&#123;sceneStrategy&#125;&#125; <span class="operator">=</span> scrolling.strategy.md        <span class="operator">|</span> <span class="operator">|</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">|</span>   <span class="keyword">or</span> <span class="keyword">one</span> <span class="keyword">of</span> <span class="number">12</span> strategies (startup<span class="operator">/</span>anr<span class="operator">/</span>general...) <span class="operator">|</span> <span class="operator">|</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">+</span><span class="comment">---------------------------------------------------+ |</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">|</span> Sub<span class="operator">-</span>agent collaboration     (<span class="operator">~</span><span class="number">200</span> tokens, droppable)<span class="operator">|</span> <span class="operator">|</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">|</span> <span class="operator">-</span><span class="operator">&gt;</span> <span class="keyword">When</span> <span class="keyword">to</span> delegate vs direct <span class="keyword">call</span>                  <span class="operator">|</span> <span class="operator">|</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">|</span> <span class="operator">-</span><span class="operator">&gt;</span> Scrolling<span class="operator">-</span><span class="keyword">specific</span> parallel evidence collection  <span class="operator">|</span> <span class="operator">|</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">+</span><span class="comment">---------------------------------------------------+ |</span></span><br><span class="line"><span class="operator">+</span><span class="comment">-------------------------------------------------------+</span></span><br><span class="line"><span class="operator">|</span>  Tier <span class="number">4</span>: <span class="keyword">PER</span><span class="operator">-</span>INTERACTION (may change <span class="keyword">every</span> query)      <span class="operator">|</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">+</span><span class="comment">---------------------------------------------------+ |</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">|</span> <span class="keyword">User</span> selection context     (<span class="operator">~</span><span class="number">300</span> tokens, <span class="keyword">not</span> drop.) <span class="operator">|</span> <span class="operator">|</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">|</span> <span class="operator">-</span><span class="operator">&gt;</span> <span class="type">Time</span> <span class="keyword">range</span> selection (selection<span class="operator">-</span>area.template.md)<span class="operator">|</span> <span class="operator">|</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">|</span> <span class="operator">-</span><span class="operator">&gt;</span> <span class="keyword">Or</span> Slice selection (selection<span class="operator">-</span>slice.template.md) <span class="operator">|</span> <span class="operator">|</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">+</span><span class="comment">---------------------------------------------------+ |</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">|</span> Comparison mode context    (conditionally injected) <span class="operator">|</span> <span class="operator">|</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">|</span> <span class="operator">-</span><span class="operator">&gt;</span> Dual<span class="operator">-</span>trace comparison methodology <span class="operator">+</span> tool guide   <span class="operator">|</span> <span class="operator">|</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">+</span><span class="comment">---------------------------------------------------+ |</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">|</span> Conversation context       (<span class="operator">~</span><span class="number">500</span> tokens)            <span class="operator">|</span> <span class="operator">|</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">|</span> <span class="operator">-</span><span class="operator">&gt;</span> Analysis notes (<span class="operator">&lt;=</span><span class="number">10</span>, sorted <span class="keyword">by</span> priority)        <span class="operator">|</span> <span class="operator">|</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">|</span> <span class="operator">-</span><span class="operator">&gt;</span> Previous findings (<span class="operator">&lt;=</span><span class="number">10</span>)                         <span class="operator">|</span> <span class="operator">|</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">|</span> <span class="operator">-</span><span class="operator">&gt;</span> Known entities (<span class="keyword">for</span> drill<span class="operator">-</span>down)                  <span class="operator">|</span> <span class="operator">|</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">|</span> <span class="operator">-</span><span class="operator">&gt;</span> Conversation summary (<span class="keyword">cross</span><span class="operator">-</span>turn compressed,     <span class="operator">|</span> <span class="operator">|</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">|</span>    <span class="operator">&lt;=</span><span class="number">2000</span> tokens)                                   <span class="operator">|</span> <span class="operator">|</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">+</span><span class="comment">---------------------------------------------------+ |</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">|</span> <span class="keyword">SQL</span> pitfall records        (<span class="operator">&lt;=</span><span class="number">5</span>, droppable)         <span class="operator">|</span> <span class="operator">|</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">|</span> <span class="operator">-</span><span class="operator">&gt;</span> ERROR <span class="operator">-</span><span class="operator">&gt;</span> BAD <span class="keyword">SQL</span> <span class="operator">-</span><span class="operator">&gt;</span> FIX <span class="keyword">SQL</span>                      <span class="operator">|</span> <span class="operator">|</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">+</span><span class="comment">---------------------------------------------------+ |</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">|</span> Historical analysis patterns (<span class="keyword">cross</span><span class="operator">-</span>session, drop.) <span class="operator">|</span> <span class="operator">|</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">|</span> Historical pitfall records  (<span class="keyword">cross</span><span class="operator">-</span>session, drop.)  <span class="operator">|</span> <span class="operator">|</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">+</span><span class="comment">---------------------------------------------------+ |</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">|</span> Historical analysis plans  (<span class="operator">&lt;=</span><span class="number">3</span> turns, droppable)   <span class="operator">|</span> <span class="operator">|</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">|</span> <span class="operator">-</span><span class="operator">&gt;</span> Phase status: done<span class="operator">/</span>skipped<span class="operator">/</span>pending <span class="operator">+</span> summary     <span class="operator">|</span> <span class="operator">|</span></span><br><span class="line"><span class="operator">|</span>  <span class="operator">+</span><span class="comment">---------------------------------------------------+ |</span></span><br><span class="line"><span class="operator">+</span><span class="comment">-------------------------------------------------------+</span></span><br></pre></td></tr></table></figure>
+<h3 id="Four-tier-assembly-structure"><a href="#Four-tier-assembly-structure" class="headerlink" title="Four-tier assembly structure"></a>Four-tier assembly structure</h3><figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br><span class="line">37</span><br><span class="line">38</span><br><span class="line">39</span><br><span class="line">40</span><br><span class="line">41</span><br><span class="line">42</span><br><span class="line">43</span><br><span class="line">44</span><br><span class="line">45</span><br><span class="line">46</span><br><span class="line">47</span><br><span class="line">48</span><br><span class="line">49</span><br><span class="line">50</span><br><span class="line">51</span><br><span class="line">52</span><br><span class="line">53</span><br><span class="line">54</span><br><span class="line">55</span><br><span class="line">56</span><br><span class="line">57</span><br><span class="line">58</span><br><span class="line">59</span><br><span class="line">60</span><br><span class="line">61</span><br><span class="line">62</span><br><span class="line">63</span><br><span class="line">64</span><br><span class="line">65</span><br><span class="line">66</span><br></pre></td><td class="code"><pre><span class="line">+-------------------------------------------------------+</span><br><span class="line">|  Tier 1: STATIC (unchanged within process lifetime)    |</span><br><span class="line">|  +---------------------------------------------------+ |</span><br><span class="line">|  | prompt-role.template.md        (~200 tokens)       | |</span><br><span class="line">|  | -&gt; Role definition: Android performance expert     | |</span><br><span class="line">|  +---------------------------------------------------+ |</span><br><span class="line">|  | prompt-output-format.template.md (~850 tokens)     | |</span><br><span class="line">|  | -&gt; Output format: [CRITICAL]/[HIGH]/[MEDIUM]/[LOW] | |</span><br><span class="line">|  | -&gt; Root cause reasoning chain format, Mermaid rules| |</span><br><span class="line">|  | -&gt; Slice nesting rules, CPU frequency estimation   | |</span><br><span class="line">|  +---------------------------------------------------+ |</span><br><span class="line">+-------------------------------------------------------+</span><br><span class="line">|  Tier 2: PER-TRACE (stable within same trace)          |</span><br><span class="line">|  +---------------------------------------------------+ |</span><br><span class="line">|  | Architecture info          (~150 tokens)            | |</span><br><span class="line">|  | -&gt; &quot;Flutter TextureView, confidence 92%&quot;            | |</span><br><span class="line">|  | -&gt; + arch-flutter.template.md architecture guide    | |</span><br><span class="line">|  +---------------------------------------------------+ |</span><br><span class="line">|  | Focus application          (~100 tokens)            | |</span><br><span class="line">|  | -&gt; &quot;com.example.app (primary focus), 456 frames&quot;    | |</span><br><span class="line">|  +---------------------------------------------------+ |</span><br><span class="line">|  | Data completeness          (~200 tokens, droppable) | |</span><br><span class="line">|  | -&gt; Only reports missing/insufficient dimensions     | |</span><br><span class="line">|  +---------------------------------------------------+ |</span><br><span class="line">|  | SQL knowledge base ref     (~300 tokens, droppable) | |</span><br><span class="line">|  | -&gt; Tables/views/functions matched from stdlib index | |</span><br><span class="line">|  +---------------------------------------------------+ |</span><br><span class="line">+-------------------------------------------------------+</span><br><span class="line">|  Tier 3: PER-QUERY (changes with scene/query)          |</span><br><span class="line">|  +---------------------------------------------------+ |</span><br><span class="line">|  | Methodology + scene strategy (~1200 tokens)         | |</span><br><span class="line">|  | -&gt; prompt-methodology.template.md                   | |</span><br><span class="line">|  | -&gt; &#123;&#123;sceneStrategy&#125;&#125; = scrolling.strategy.md        | |</span><br><span class="line">|  |   or one of 12 strategies (startup/anr/general...) | |</span><br><span class="line">|  +---------------------------------------------------+ |</span><br><span class="line">|  | Sub-agent collaboration     (~200 tokens, droppable)| |</span><br><span class="line">|  | -&gt; When to delegate vs direct call                  | |</span><br><span class="line">|  | -&gt; Scrolling-specific parallel evidence collection  | |</span><br><span class="line">|  +---------------------------------------------------+ |</span><br><span class="line">+-------------------------------------------------------+</span><br><span class="line">|  Tier 4: PER-INTERACTION (may change every query)      |</span><br><span class="line">|  +---------------------------------------------------+ |</span><br><span class="line">|  | User selection context     (~300 tokens, not drop.) | |</span><br><span class="line">|  | -&gt; Time range selection (selection-area.template.md)| |</span><br><span class="line">|  | -&gt; Or Slice selection (selection-slice.template.md) | |</span><br><span class="line">|  +---------------------------------------------------+ |</span><br><span class="line">|  | Comparison mode context    (conditionally injected) | |</span><br><span class="line">|  | -&gt; Dual-trace comparison methodology + tool guide   | |</span><br><span class="line">|  +---------------------------------------------------+ |</span><br><span class="line">|  | Conversation context       (~500 tokens)            | |</span><br><span class="line">|  | -&gt; Analysis notes (&lt;=10, sorted by priority)        | |</span><br><span class="line">|  | -&gt; Previous findings (&lt;=10)                         | |</span><br><span class="line">|  | -&gt; Known entities (for drill-down)                  | |</span><br><span class="line">|  | -&gt; Conversation summary (cross-turn compressed,     | |</span><br><span class="line">|  |    &lt;=2000 tokens)                                   | |</span><br><span class="line">|  +---------------------------------------------------+ |</span><br><span class="line">|  | SQL pitfall records        (&lt;=5, droppable)         | |</span><br><span class="line">|  | -&gt; ERROR -&gt; BAD SQL -&gt; FIX SQL                      | |</span><br><span class="line">|  +---------------------------------------------------+ |</span><br><span class="line">|  | Historical analysis patterns (cross-session, drop.) | |</span><br><span class="line">|  | Historical pitfall records  (cross-session, drop.)  | |</span><br><span class="line">|  +---------------------------------------------------+ |</span><br><span class="line">|  | Historical analysis plans  (&lt;=3 turns, droppable)   | |</span><br><span class="line">|  | -&gt; Phase status: done/skipped/pending + summary     | |</span><br><span class="line">|  +---------------------------------------------------+ |</span><br><span class="line">+-------------------------------------------------------+</span><br></pre></td></tr></table></figure>
 
 <h3 id="Template-loading-and-variable-substitution"><a href="#Template-loading-and-variable-substitution" class="headerlink" title="Template loading and variable substitution"></a>Template loading and variable substitution</h3><p>Most fixed rules come from Markdown templates; TypeScript still constructs selection, findings, notes, and budget trimming. The following shows template loading:</p>
 <figure class="highlight typescript"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// strategyLoader.ts -- template system</span></span><br><span class="line"></span><br><span class="line"><span class="comment">// 1. Load template (development cache behavior depends on server configuration)</span></span><br><span class="line"><span class="title function_">loadPromptTemplate</span>(<span class="string">&#x27;prompt-methodology&#x27;</span>)  <span class="comment">// -&gt; strategies/prompt-methodology.template.md</span></span><br><span class="line"></span><br><span class="line"><span class="comment">// 2. Load scene strategy (extract keywords from YAML frontmatter, body as strategy content)</span></span><br><span class="line"><span class="title function_">getStrategyContent</span>(<span class="string">&#x27;scrolling&#x27;</span>)  <span class="comment">// -&gt; Markdown body of strategies/scrolling.strategy.md</span></span><br><span class="line"></span><br><span class="line"><span class="comment">// 3. Variable substitution</span></span><br><span class="line"><span class="title function_">renderTemplate</span>(methodologyTemplate, &#123; sceneStrategy &#125;)</span><br><span class="line"><span class="comment">// Replaces &#123;&#123;sceneStrategy&#125;&#125; with scrolling.strategy.md content</span></span><br></pre></td></tr></table></figure>
@@ -1001,7 +999,7 @@ loading="lazy"             decoding="async"
 <figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line">[Tier 1-3] Same as Turn 1 (unchanged content may be reusable; not measured)</span><br><span class="line">[Tier 4] Conversation context (SDK holds conversation history, findings not re-injected):</span><br><span class="line">  - Analysis notes: &quot;Warning [Hypothesis] Primary jank cause is RenderThread Binder blocking&quot;</span><br><span class="line">  - Entity context: frame#3&#x27;s ID and time range</span><br><span class="line">  - Historical plan: &quot;Done Phase 1 overview, Done Phase 1.9 deep drill, Pending Phase 3 conclusion&quot;</span><br><span class="line">  (previousFindings and conversationSummary managed internally by SDK session, not duplicated in prompt)</span><br><span class="line"></span><br><span class="line">Estimated: ~3400 tokens, within budget</span><br></pre></td></tr></table></figure>
 
 <p>This is a teaching assembly example: 92% is an illustrative score, and 3200&#x2F;3400 are estimates, not calibrated probabilities or billing records from a user session. Recheck tokens and output contracts when placeholders, strategy content, or model configuration change.</p>
-<h3 id="One-sentence-summary-5"><a href="#One-sentence-summary-5" class="headerlink" title="One-sentence summary"></a>One-sentence summary</h3><p>Stable prefixes can help reuse, but caching depends on model&#x2F;API conditions and measured usage; session restoration is separate. The 4500&#x2F;3000 targets are soft budgets. Trimming and summaries can lose information, so preserve user scope and missing-evidence semantics.</p>
+<h3 id="Q7-recap"><a href="#Q7-recap" class="headerlink" title="Q7 recap"></a>Q7 recap</h3><p>Stable prefixes can help reuse, but caching depends on model&#x2F;API conditions and measured usage; session restoration is separate. The 4500&#x2F;3000 targets are soft budgets. Trimming and summaries can lose information, so preserve user scope and missing-evidence semantics.</p>
 <hr>
 <h2 id="Q8-What-Skills-does-SmartPerfetto-have"><a href="#Q8-What-Skills-does-SmartPerfetto-have" class="headerlink" title="Q8: What Skills does SmartPerfetto have?"></a>Q8: What Skills does SmartPerfetto have?</h2><p><strong>Question context:</strong> SmartPerfetto’s analysis capabilities are carried by YAML Skills. A complete Skill inventory helps understand the system’s analysis coverage.</p>
 <h3 id="Overview"><a href="#Overview" class="headerlink" title="Overview"></a>Overview</h3><p>This inventory checks definition names&#x2F;directories at <code>f3206864</code> and restores five omitted atomic entries. A definition’s existence does not mean every trace provides data or executes successfully: modules, recording, platform, and parameters still matter. Labels such as <code>v3.0</code> identify Skill versions, not Android versions. Installed versions can have different inventories.</p>
@@ -1096,7 +1094,7 @@ loading="lazy"             decoding="async"
 </tr>
 <tr>
 <td>present_fence_timing</td>
-<td>Correlate recorded present-fence timing with verified endpoint semantics</td>
+<td>Correlate present-fence timestamps after checking what each endpoint measures</td>
 </tr>
 <tr>
 <td>game_fps_analysis</td>
@@ -1892,7 +1890,12 @@ loading="lazy"             decoding="async"
 <hr>
 <h2 id="SmartPerfetto-Discussion-Group"><a href="#SmartPerfetto-Discussion-Group" class="headerlink" title="SmartPerfetto Discussion Group"></a>SmartPerfetto Discussion Group</h2><p>The historical QR code is retained without a guarantee that it remains valid. Current bug reports can use the <a target="_blank" rel="noopener" href="https://github.com/Gracker/SmartPerfetto/issues">project issue tracker</a>.</p>
 <p><img src="/en/images/smartperfetto-wechat-group.jpg" alt="SmartPerfetto discussion group"></p>
-<p>For contact details, see <a href="/en/about/">About the author</a>.</p>
+<ol>
+<li><a href="/en/about/">About the author and WeChat contact details</a></li>
+<li><a href="/en/2019/12/01/BlogMap/">Blog index</a></li>
+<li><a href="/en/2018/05/07/Android-performance-optimization-skills-and-tools/">Android performance reading list</a>. Suggestions are welcome via WeChat.</li>
+<li><a href="/en/2023/12/30/the-performance/">Android Performance community archive</a>. The paid community closed in 2026.</li>
+</ol>
 
     </article>
     <!-- license -->
@@ -1900,7 +1903,7 @@ loading="lazy"             decoding="async"
             <p>Author：<a href="https://androidperformance.com/en">Gracker</a>
             <p>Link：<a href="https://androidperformance.com/en/2026/04/10/SmartPerfetto-Architecture-Deep-Dive-QA/">https://androidperformance.com/en/2026/04/10/SmartPerfetto-Architecture-Deep-Dive-QA/</a>
             <p>Publish date：<a href="https://androidperformance.com/en/2026/04/10/SmartPerfetto-Architecture-Deep-Dive-QA/">April 10th 2026, 11:00:00 am</a>
-            <p>Update date：<a href="https://androidperformance.com/en/2026/04/10/SmartPerfetto-Architecture-Deep-Dive-QA/">November 3rd 2026, 2:10:16 am</a>
+            <p>Update date：<a href="https://androidperformance.com/en/2026/04/10/SmartPerfetto-Architecture-Deep-Dive-QA/">December 22nd 2026, 12:00:00 am</a>
             <p>License：This work is licensed under <a rel="license noopener" target="_blank" href="http://creativecommons.org/licenses/by-nc/4.0/">Creative Commons Attribution-NonCommercial 4.0 International License</a></p>
         </div>
     <!-- paginator -->
@@ -1978,7 +1981,7 @@ loading="lazy"             decoding="async"
                 <div class="toc-catalog">
                     <span class="iconfont-archer catalog-icon">&#xe613;</span><span>CATALOG</span>
                 </div>
-                <ol class="toc"><li class="toc-item toc-level-1"><a class="toc-link" href="#SmartPerfetto-Architecture-Q-amp-A"><span class="toc-number">1.</span> <span class="toc-text">SmartPerfetto Architecture Q&amp;A</span></a><ol class="toc-child"><li class="toc-item toc-level-2"><a class="toc-link" href="#Q1-Why-build-a-custom-YAML-Skill-system-instead-of-using-Claude-Code%E2%80%99s-standard-Skills"><span class="toc-number">1.1.</span> <span class="toc-text">Q1: Why build a custom YAML Skill system instead of using Claude Code’s standard Skills?</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#Key-distinction-The-two-Skill-systems-operate-at-different-layers"><span class="toc-number">1.1.1.</span> <span class="toc-text">Key distinction: The two Skill systems operate at different layers</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Even-focusing-only-on-%E2%80%9Cdeterministic-execution-%E2%80%9D-YAML-Skills-have-several-targeted-designs"><span class="toc-number">1.1.2.</span> <span class="toc-text">Even focusing only on “deterministic execution,” YAML Skills have several targeted designs</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Comparison-summary"><span class="toc-number">1.1.3.</span> <span class="toc-text">Comparison summary</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Q2-How-exactly-is-%E2%80%9Cdeterministic-flexible%E2%80%9D-implemented"><span class="toc-number">1.2.</span> <span class="toc-text">Q2: How exactly is “deterministic + flexible” implemented?</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#Three-layer-mechanism-working-together"><span class="toc-number">1.2.1.</span> <span class="toc-text">Three-layer mechanism working together</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Layer-1-Strategy-files-%E2%80%93-hard-constraints-alongside-soft-guidance"><span class="toc-number">1.2.2.</span> <span class="toc-text">Layer 1: Strategy files – hard constraints alongside soft guidance</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Layer-2-Planning-Gate-%E2%80%93-forces-planning-first-but-doesn%E2%80%99t-limit-plan-content"><span class="toc-number">1.2.3.</span> <span class="toc-text">Layer 2: Planning Gate – forces planning first, but doesn’t limit plan content</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Layer-3-Verifier-%E2%80%93-multi-dimensional-post-hoc-checking"><span class="toc-number">1.2.4.</span> <span class="toc-text">Layer 3: Verifier – multi-dimensional post-hoc checking</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#The-complete-constraint-spectrum"><span class="toc-number">1.2.5.</span> <span class="toc-text">The complete constraint spectrum</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#One-sentence-summary"><span class="toc-number">1.2.6.</span> <span class="toc-text">One-sentence summary</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Q3-What%E2%80%99s-the-biggest-difference-between-Agent-and-Workflow-Where-are-the-Agent%E2%80%99s-capability-boundaries-and-what-determines-them"><span class="toc-number">1.3.</span> <span class="toc-text">Q3: What’s the biggest difference between Agent and Workflow? Where are the Agent’s capability boundaries and what determines them?</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#The-essential-difference-Who-holds-decision-making-authority"><span class="toc-number">1.3.1.</span> <span class="toc-text">The essential difference: Who holds decision-making authority</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#The-root-cause-of-your-pitfalls-Making-global-assumptions-about-Agent-capabilities"><span class="toc-number">1.3.2.</span> <span class="toc-text">The root cause of your pitfalls: Making global assumptions about Agent capabilities</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#SmartPerfetto%E2%80%99s-approach-A-constraint-strength-spectrum"><span class="toc-number">1.3.3.</span> <span class="toc-text">SmartPerfetto’s approach: A constraint strength spectrum</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#What-determines-Agent-capability-boundaries"><span class="toc-number">1.3.4.</span> <span class="toc-text">What determines Agent capability boundaries</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Addendum-Strategy-files-are-SOPs-and-that%E2%80%99s-fine"><span class="toc-number">1.3.5.</span> <span class="toc-text">Addendum: Strategy files are SOPs, and that’s fine</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#One-sentence-summary-1"><span class="toc-number">1.3.6.</span> <span class="toc-text">One-sentence summary</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Q4-Does-the-Agent-architecture-need-improvement-from-a-business-perspective"><span class="toc-number">1.4.</span> <span class="toc-text">Q4: Does the Agent architecture need improvement from a business perspective?</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#Essential-differences-of-three-mainstream-architectures"><span class="toc-number">1.4.1.</span> <span class="toc-text">Essential differences of three mainstream architectures</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Why-SmartPerfetto-chose-Native-SDK-custom-constraint-layers"><span class="toc-number">1.4.2.</span> <span class="toc-text">Why SmartPerfetto chose Native SDK + custom constraint layers</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Key-business-driven-architectural-designs"><span class="toc-number">1.4.3.</span> <span class="toc-text">Key business-driven architectural designs</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Answering-%E2%80%9Cwhether-architecture-needs-business-driven-improvement%E2%80%9D"><span class="toc-number">1.4.4.</span> <span class="toc-text">Answering “whether architecture needs business-driven improvement”</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#One-sentence-summary-2"><span class="toc-number">1.4.5.</span> <span class="toc-text">One-sentence summary</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Q5-How-should-a-performance-AI-agent-handle-scene-recognition"><span class="toc-number">1.5.</span> <span class="toc-text">Q5: How should a performance AI agent handle scene recognition?</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#SmartPerfetto%E2%80%99s-approach-Three-signal-layers-with-clear-division-of-labor"><span class="toc-number">1.5.1.</span> <span class="toc-text">SmartPerfetto’s approach: Three signal layers with clear division of labor</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Evaluating-the-three-paths-from-the-question"><span class="toc-number">1.5.2.</span> <span class="toc-text">Evaluating the three paths from the question</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#One-sentence-summary-3"><span class="toc-number">1.5.3.</span> <span class="toc-text">One-sentence summary</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Q6-How-to-better-leverage-AI-autonomous-exploration-in-%E2%80%9Cdeterministic-steps-AI-exploration%E2%80%9D"><span class="toc-number">1.6.</span> <span class="toc-text">Q6: How to better leverage AI autonomous exploration in “deterministic steps + AI exploration”?</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#First-answering-the-core-question-It%E2%80%99s-neither-pure-AI-nor-hardcoded-guidance"><span class="toc-number">1.6.1.</span> <span class="toc-text">First, answering the core question: It’s neither pure AI nor hardcoded guidance</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Mechanism-1-Hypothesis-management-tools-%E2%80%93-adding-structure-to-the-reasoning-process"><span class="toc-number">1.6.2.</span> <span class="toc-text">Mechanism 1: Hypothesis management tools – adding structure to the reasoning process</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Mechanism-2-Knowledge-injection-%E2%80%93-not-hardcoded-guidance-but-on-demand-domain-knowledge-loading"><span class="toc-number">1.6.3.</span> <span class="toc-text">Mechanism 2: Knowledge injection – not hardcoded guidance, but on-demand domain knowledge loading</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Mechanism-3-ReAct-Reasoning-Nudge-%E2%80%93-triggering-reflection-when-tools-return-results"><span class="toc-number">1.6.4.</span> <span class="toc-text">Mechanism 3: ReAct Reasoning Nudge – triggering reflection when tools return results</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Walking-through-the-complete-flow-with-the-Binder-example-from-the-article"><span class="toc-number">1.6.5.</span> <span class="toc-text">Walking through the complete flow with the Binder example from the article</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Four-practical-recommendations-for-making-AI-autonomous-exploration-more-reliable"><span class="toc-number">1.6.6.</span> <span class="toc-text">Four practical recommendations for making AI autonomous exploration more reliable</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#One-sentence-summary-4"><span class="toc-number">1.6.7.</span> <span class="toc-text">One-sentence summary</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Q7-How-is-the-Prompt-assembled-for-each-turn"><span class="toc-number">1.7.</span> <span class="toc-text">Q7: How is the Prompt assembled for each turn?</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#Overall-design-Four-tier-layered-assembly-cache-optimization"><span class="toc-number">1.7.1.</span> <span class="toc-text">Overall design: Four-tier layered assembly + cache optimization</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Four-tier-assembly-structure"><span class="toc-number">1.7.2.</span> <span class="toc-text">Four-tier assembly structure</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Template-loading-and-variable-substitution"><span class="toc-number">1.7.3.</span> <span class="toc-text">Template loading and variable substitution</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Token-budget-management"><span class="toc-number">1.7.4.</span> <span class="toc-text">Token budget management</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Complete-context-construction-flow"><span class="toc-number">1.7.5.</span> <span class="toc-text">Complete context construction flow</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Quick-vs-Full-dual-mode"><span class="toc-number">1.7.6.</span> <span class="toc-text">Quick vs Full dual mode</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#How-the-prompt-changes-across-multi-turn-conversations"><span class="toc-number">1.7.7.</span> <span class="toc-text">How the prompt changes across multi-turn conversations</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#A-concrete-example-Prompt-assembly-for-scrolling-analysis"><span class="toc-number">1.7.8.</span> <span class="toc-text">A concrete example: Prompt assembly for scrolling analysis</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#One-sentence-summary-5"><span class="toc-number">1.7.9.</span> <span class="toc-text">One-sentence summary</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Q8-What-Skills-does-SmartPerfetto-have"><span class="toc-number">1.8.</span> <span class="toc-text">Q8: What Skills does SmartPerfetto have?</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#Overview"><span class="toc-number">1.8.1.</span> <span class="toc-text">Overview</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Atomic-Skills-87"><span class="toc-number">1.8.2.</span> <span class="toc-text">Atomic Skills (87)</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Composite-Skills-29"><span class="toc-number">1.8.3.</span> <span class="toc-text">Composite Skills (29)</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Deep-Skills-2"><span class="toc-number">1.8.4.</span> <span class="toc-text">Deep Skills (2)</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Pipeline-Skills-28"><span class="toc-number">1.8.5.</span> <span class="toc-text">Pipeline Skills (28)</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Module-Skills-18"><span class="toc-number">1.8.6.</span> <span class="toc-text">Module Skills (18)</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Relationships-between-Skills"><span class="toc-number">1.8.7.</span> <span class="toc-text">Relationships between Skills</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#SmartPerfetto-Discussion-Group"><span class="toc-number">1.9.</span> <span class="toc-text">SmartPerfetto Discussion Group</span></a></li></ol></li></ol>
+                <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#Q1-Why-build-a-custom-YAML-Skill-system-instead-of-using-Claude-Code%E2%80%99s-standard-Skills"><span class="toc-number">1.</span> <span class="toc-text">Q1: Why build a custom YAML Skill system instead of using Claude Code’s standard Skills?</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#Key-distinction-The-two-Skill-systems-operate-at-different-layers"><span class="toc-number">1.1.</span> <span class="toc-text">Key distinction: The two Skill systems operate at different layers</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Even-focusing-only-on-%E2%80%9Cdeterministic-execution-%E2%80%9D-YAML-Skills-have-several-targeted-designs"><span class="toc-number">1.2.</span> <span class="toc-text">Even focusing only on “deterministic execution,” YAML Skills have several targeted designs</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Comparison-summary"><span class="toc-number">1.3.</span> <span class="toc-text">Comparison summary</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Q2-How-exactly-is-%E2%80%9Cdeterministic-flexible%E2%80%9D-implemented"><span class="toc-number">2.</span> <span class="toc-text">Q2: How exactly is “deterministic + flexible” implemented?</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#Three-layer-mechanism-working-together"><span class="toc-number">2.1.</span> <span class="toc-text">Three-layer mechanism working together</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Layer-1-Strategy-files-%E2%80%93-hard-constraints-alongside-soft-guidance"><span class="toc-number">2.2.</span> <span class="toc-text">Layer 1: Strategy files – hard constraints alongside soft guidance</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Layer-2-Planning-Gate-%E2%80%93-forces-planning-first-but-doesn%E2%80%99t-limit-plan-content"><span class="toc-number">2.3.</span> <span class="toc-text">Layer 2: Planning Gate – forces planning first, but doesn’t limit plan content</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Layer-3-Verifier-%E2%80%93-multi-dimensional-post-hoc-checking"><span class="toc-number">2.4.</span> <span class="toc-text">Layer 3: Verifier – multi-dimensional post-hoc checking</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#The-complete-constraint-spectrum"><span class="toc-number">2.5.</span> <span class="toc-text">The complete constraint spectrum</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Q2-recap"><span class="toc-number">2.6.</span> <span class="toc-text">Q2 recap</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Q3-What%E2%80%99s-the-biggest-difference-between-Agent-and-Workflow-Where-are-the-Agent%E2%80%99s-capability-boundaries-and-what-determines-them"><span class="toc-number">3.</span> <span class="toc-text">Q3: What’s the biggest difference between Agent and Workflow? Where are the Agent’s capability boundaries and what determines them?</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#The-essential-difference-Who-holds-decision-making-authority"><span class="toc-number">3.1.</span> <span class="toc-text">The essential difference: Who holds decision-making authority</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#The-root-cause-of-your-pitfalls-Making-global-assumptions-about-Agent-capabilities"><span class="toc-number">3.2.</span> <span class="toc-text">The root cause of your pitfalls: Making global assumptions about Agent capabilities</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#SmartPerfetto%E2%80%99s-approach-A-constraint-strength-spectrum"><span class="toc-number">3.3.</span> <span class="toc-text">SmartPerfetto’s approach: A constraint strength spectrum</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#What-determines-Agent-capability-boundaries"><span class="toc-number">3.4.</span> <span class="toc-text">What determines Agent capability boundaries</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Addendum-Strategy-files-are-SOPs-and-that%E2%80%99s-fine"><span class="toc-number">3.5.</span> <span class="toc-text">Addendum: Strategy files are SOPs, and that’s fine</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Q3-recap"><span class="toc-number">3.6.</span> <span class="toc-text">Q3 recap</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Q4-Does-the-Agent-architecture-need-improvement-from-a-business-perspective"><span class="toc-number">4.</span> <span class="toc-text">Q4: Does the Agent architecture need improvement from a business perspective?</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#Essential-differences-of-three-mainstream-architectures"><span class="toc-number">4.1.</span> <span class="toc-text">Essential differences of three mainstream architectures</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Why-SmartPerfetto-chose-Native-SDK-custom-constraint-layers"><span class="toc-number">4.2.</span> <span class="toc-text">Why SmartPerfetto chose Native SDK + custom constraint layers</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Key-business-driven-architectural-designs"><span class="toc-number">4.3.</span> <span class="toc-text">Key business-driven architectural designs</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Answering-%E2%80%9Cwhether-architecture-needs-business-driven-improvement%E2%80%9D"><span class="toc-number">4.4.</span> <span class="toc-text">Answering “whether architecture needs business-driven improvement”</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Q4-recap"><span class="toc-number">4.5.</span> <span class="toc-text">Q4 recap</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Q5-How-should-a-performance-AI-agent-handle-scene-recognition"><span class="toc-number">5.</span> <span class="toc-text">Q5: How should a performance AI agent handle scene recognition?</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#SmartPerfetto%E2%80%99s-approach-Three-signal-layers-with-clear-division-of-labor"><span class="toc-number">5.1.</span> <span class="toc-text">SmartPerfetto’s approach: Three signal layers with clear division of labor</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Evaluating-the-three-paths-from-the-question"><span class="toc-number">5.2.</span> <span class="toc-text">Evaluating the three paths from the question</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Q5-recap"><span class="toc-number">5.3.</span> <span class="toc-text">Q5 recap</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Q6-How-to-better-leverage-AI-autonomous-exploration-in-%E2%80%9Cdeterministic-steps-AI-exploration%E2%80%9D"><span class="toc-number">6.</span> <span class="toc-text">Q6: How to better leverage AI autonomous exploration in “deterministic steps + AI exploration”?</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#Where-the-agent-can-explore-within-the-rules"><span class="toc-number">6.1.</span> <span class="toc-text">Where the agent can explore within the rules</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Mechanism-1-Hypothesis-management-tools-%E2%80%93-adding-structure-to-the-reasoning-process"><span class="toc-number">6.2.</span> <span class="toc-text">Mechanism 1: Hypothesis management tools – adding structure to the reasoning process</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Mechanism-2-Load-domain-knowledge-on-demand"><span class="toc-number">6.3.</span> <span class="toc-text">Mechanism 2: Load domain knowledge on demand</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Mechanism-3-ReAct-Reasoning-Nudge-%E2%80%93-triggering-reflection-when-tools-return-results"><span class="toc-number">6.4.</span> <span class="toc-text">Mechanism 3: ReAct Reasoning Nudge – triggering reflection when tools return results</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Walking-through-the-complete-flow-with-the-Binder-example-from-the-article"><span class="toc-number">6.5.</span> <span class="toc-text">Walking through the complete flow with the Binder example from the article</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Four-practical-recommendations-for-making-AI-autonomous-exploration-more-reliable"><span class="toc-number">6.6.</span> <span class="toc-text">Four practical recommendations for making AI autonomous exploration more reliable</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Q6-recap"><span class="toc-number">6.7.</span> <span class="toc-text">Q6 recap</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Q7-How-is-the-Prompt-assembled-for-each-turn"><span class="toc-number">7.</span> <span class="toc-text">Q7: How is the Prompt assembled for each turn?</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#Overall-design-Four-tier-layered-assembly-cache-optimization"><span class="toc-number">7.1.</span> <span class="toc-text">Overall design: Four-tier layered assembly + cache optimization</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Four-tier-assembly-structure"><span class="toc-number">7.2.</span> <span class="toc-text">Four-tier assembly structure</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Template-loading-and-variable-substitution"><span class="toc-number">7.3.</span> <span class="toc-text">Template loading and variable substitution</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Token-budget-management"><span class="toc-number">7.4.</span> <span class="toc-text">Token budget management</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Complete-context-construction-flow"><span class="toc-number">7.5.</span> <span class="toc-text">Complete context construction flow</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Quick-vs-Full-dual-mode"><span class="toc-number">7.6.</span> <span class="toc-text">Quick vs Full dual mode</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#How-the-prompt-changes-across-multi-turn-conversations"><span class="toc-number">7.7.</span> <span class="toc-text">How the prompt changes across multi-turn conversations</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#A-concrete-example-Prompt-assembly-for-scrolling-analysis"><span class="toc-number">7.8.</span> <span class="toc-text">A concrete example: Prompt assembly for scrolling analysis</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Q7-recap"><span class="toc-number">7.9.</span> <span class="toc-text">Q7 recap</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Q8-What-Skills-does-SmartPerfetto-have"><span class="toc-number">8.</span> <span class="toc-text">Q8: What Skills does SmartPerfetto have?</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#Overview"><span class="toc-number">8.1.</span> <span class="toc-text">Overview</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Atomic-Skills-87"><span class="toc-number">8.2.</span> <span class="toc-text">Atomic Skills (87)</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Composite-Skills-29"><span class="toc-number">8.3.</span> <span class="toc-text">Composite Skills (29)</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Deep-Skills-2"><span class="toc-number">8.4.</span> <span class="toc-text">Deep Skills (2)</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Pipeline-Skills-28"><span class="toc-number">8.5.</span> <span class="toc-text">Pipeline Skills (28)</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Module-Skills-18"><span class="toc-number">8.6.</span> <span class="toc-text">Module Skills (18)</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Relationships-between-Skills"><span class="toc-number">8.7.</span> <span class="toc-text">Relationships between Skills</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#SmartPerfetto-Discussion-Group"><span class="toc-number">9.</span> <span class="toc-text">SmartPerfetto Discussion Group</span></a></li></ol>
             </div>
         <!-- sidebar -->
         <div class="sidebar sidebar-hide">
@@ -2165,14 +2168,6 @@ loading="lazy"             decoding="async"
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">05/04</span>
-            <a class="archive-post-title" href="/en/2026/05/04/Android-Perfetto-12-Trace-Dataflow-And-Loss/">Android Perfetto Series 12: Trace Dataflow and Data Loss Troubleshooting</a>
-        </li>
-        <li class="archive-post-item">
-            <span class="archive-post-date">05/04</span>
-            <a class="archive-post-title" href="/en/2026/05/04/Android-Perfetto-14-Native-Heap-Heapprofd/">Android Perfetto Series 14: heapprofd and Memory Profiling</a>
-        </li>
-        <li class="archive-post-item">
-            <span class="archive-post-date">05/04</span>
             <a class="archive-post-title" href="/en/2026/05/04/Android-Perfetto-11-PerfettoSQL-TraceProcessor-Automation/">Android Perfetto Series 11: PerfettoSQL, Trace Processor, and Regression Detection</a>
         </li>
         <li class="archive-post-item">
@@ -2181,11 +2176,19 @@ loading="lazy"             decoding="async"
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">05/04</span>
+            <a class="archive-post-title" href="/en/2026/05/04/Android-Perfetto-12-Trace-Dataflow-And-Loss/">Android Perfetto Series 12: Trace Dataflow and Data Loss Troubleshooting</a>
+        </li>
+        <li class="archive-post-item">
+            <span class="archive-post-date">05/04</span>
+            <a class="archive-post-title" href="/en/2026/05/04/Android-Perfetto-14-Native-Heap-Heapprofd/">Android Perfetto Series 14: heapprofd and Memory Profiling</a>
+        </li>
+        <li class="archive-post-item">
+            <span class="archive-post-date">05/04</span>
             <a class="archive-post-title" href="/en/2026/05/04/Android-Perfetto-15-Boot-And-Long-Running-Field-Tracing/">Android Perfetto Series 15: Boot Traces, Long-Running Field Traces, and Capturing Intermittent Problems</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">05/04</span>
-            <a class="archive-post-title" href="/en/2026/05/04/Android-Perfetto-17-Engineering-Domain-And-Platform-Tracing/">Android Perfetto Series 17: Domain Automation, Issue Checklists, and Platform Infrastructure</a>
+            <a class="archive-post-title" href="/en/2026/05/04/Android-Perfetto-18-Input-Response-Latency/">Android Perfetto Series 18: Response Latency in Practice, from Input Events to First-Frame Feedback</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">05/04</span>
@@ -2193,7 +2196,7 @@ loading="lazy"             decoding="async"
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">05/04</span>
-            <a class="archive-post-title" href="/en/2026/05/04/Android-Perfetto-18-Input-Response-Latency/">Android Perfetto Series 18: Response Latency in Practice, from Input Events to First-Frame Feedback</a>
+            <a class="archive-post-title" href="/en/2026/05/04/Android-Perfetto-17-Engineering-Domain-And-Platform-Tracing/">Android Perfetto Series 17: Domain Automation, Issue Checklists, and Platform Infrastructure</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">04/29</span>
@@ -2252,23 +2255,19 @@ loading="lazy"             decoding="async"
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">02/08</span>
+            <a class="archive-post-title" href="/en/2025/02/08/Android-ANR-02-How-to-analysis-ANR/">Android ANR Series 2: ANR Analysis Methodology and Key Logs</a>
+        </li>
+        <li class="archive-post-item">
+            <span class="archive-post-date">02/08</span>
             <a class="archive-post-title" href="/en/2025/02/08/Android-ANR-01-ANR-Design/">Android ANR Series 1: Understanding Android ANR Design Philosophy</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">02/08</span>
             <a class="archive-post-title" href="/en/2025/02/08/Android-ANR-03-ANR-Case-Share/">Android ANR Series 3 - ANR Case Studies</a>
         </li>
-        <li class="archive-post-item">
-            <span class="archive-post-date">02/08</span>
-            <a class="archive-post-title" href="/en/2025/02/08/Android-ANR-02-How-to-analysis-ANR/">Android ANR Series 2: ANR Analysis Methodology and Key Logs</a>
-        </li>
                 </ul>
             <div class="archive-year"> 2024 </div>
             <ul class="year-list">
-        <li class="archive-post-item">
-            <span class="archive-post-date">05/21</span>
-            <a class="archive-post-title" href="/en/2024/05/21/Android-Perfetto-01-What-is-perfetto/">Android Perfetto Series 1: Introduction to Perfetto</a>
-        </li>
         <li class="archive-post-item">
             <span class="archive-post-date">05/21</span>
             <a class="archive-post-title" href="/en/2024/05/21/Android-Perfetto-02-how-to-get-perfetto/">Android Perfetto Series 2: Capturing Perfetto Traces</a>
@@ -2276,6 +2275,10 @@ loading="lazy"             decoding="async"
         <li class="archive-post-item">
             <span class="archive-post-date">05/21</span>
             <a class="archive-post-title" href="/en/2024/05/21/Android-Perfetto-03-how-to-analysis-perfetto/">Android Perfetto Series 3: Familiarizing with the Perfetto View</a>
+        </li>
+        <li class="archive-post-item">
+            <span class="archive-post-date">05/21</span>
+            <a class="archive-post-title" href="/en/2024/05/21/Android-Perfetto-01-What-is-perfetto/">Android Perfetto Series 1: Introduction to Perfetto</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">03/27</span>
@@ -2305,11 +2308,11 @@ loading="lazy"             decoding="async"
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">03/13</span>
-            <a class="archive-post-title" href="/en/2022/03/13/android-systrace-cpu-state-sleep/">Systrace Thread CPU State Analysis Tips - Sleep and Uninterruptible Sleep</a>
+            <a class="archive-post-title" href="/en/2022/03/13/android-systrace-cpu-state-running/">Systrace Thread CPU State Analysis Tips - Running</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">03/13</span>
-            <a class="archive-post-title" href="/en/2022/03/13/android-systrace-cpu-state-running/">Systrace Thread CPU State Analysis Tips - Running</a>
+            <a class="archive-post-title" href="/en/2022/03/13/android-systrace-cpu-state-sleep/">Systrace Thread CPU State Analysis Tips - Sleep and Uninterruptible Sleep</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">01/21</span>
@@ -2356,11 +2359,11 @@ loading="lazy"             decoding="async"
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">04/24</span>
-            <a class="archive-post-title" href="/en/2021/04/24/android-systrace-smooth-in-action-3/">Android Systrace Smoothness in Action 3 - FAQs During Jank Analysis</a>
+            <a class="archive-post-title" href="/en/2021/04/24/android-systrace-smooth-in-action-2/">Android Systrace Smoothness in Action 2 - Case Analysis - MIUI Launcher Scroll Jank Analysis</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">04/24</span>
-            <a class="archive-post-title" href="/en/2021/04/24/android-systrace-smooth-in-action-2/">Android Systrace Smoothness in Action 2 - Case Analysis - MIUI Launcher Scroll Jank Analysis</a>
+            <a class="archive-post-title" href="/en/2021/04/24/android-systrace-smooth-in-action-3/">Android Systrace Smoothness in Action 3 - FAQs During Jank Analysis</a>
         </li>
                 </ul>
             <div class="archive-year"> 2020 </div>
@@ -2414,11 +2417,11 @@ loading="lazy"             decoding="async"
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">11/18</span>
-            <a class="archive-post-title" href="/en/2019/11/18/Android-App-Lunch-Optimize-NEW/">Complete Guide to Android App Startup Optimization</a>
+            <a class="archive-post-title" href="/en/2019/11/18/Android-App-Lunch-Optimize/">Comprehensive Record of Android App Startup Optimization</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">11/18</span>
-            <a class="archive-post-title" href="/en/2019/11/18/Android-App-Lunch-Optimize/">Comprehensive Record of Android App Startup Optimization</a>
+            <a class="archive-post-title" href="/en/2019/11/18/Android-App-Lunch-Optimize-NEW/">Complete Guide to Android App Startup Optimization</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">11/06</span>
@@ -2462,11 +2465,11 @@ loading="lazy"             decoding="async"
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">07/27</span>
-            <a class="archive-post-title" href="/en/2019/07/27/Android-Hardware-Layer-NEW/">Detailed Explanation of Hardware Layer in Android</a>
+            <a class="archive-post-title" href="/en/2019/07/27/Android-Hardware-Layer/">A Deep Dive into Hardware Layers in Android</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">07/27</span>
-            <a class="archive-post-title" href="/en/2019/07/27/Android-Hardware-Layer/">A Deep Dive into Hardware Layers in Android</a>
+            <a class="archive-post-title" href="/en/2019/07/27/Android-Hardware-Layer-NEW/">Detailed Explanation of Hardware Layer in Android</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">07/23</span>
@@ -2626,11 +2629,11 @@ loading="lazy"             decoding="async"
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">07/20</span>
-            <a class="archive-post-title" href="/en/2015/07/20/Android-Performance-Memory-Java/">Android Code Memory Optimization Suggestions - Java (Official)</a>
+            <a class="archive-post-title" href="/en/2015/07/20/Android-Performance-Memory-Google/">Android Code Memory Optimization Suggestions - Android (Official)</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">07/20</span>
-            <a class="archive-post-title" href="/en/2015/07/20/Android-Performance-Memory-Google/">Android Code Memory Optimization Suggestions - Android (Official)</a>
+            <a class="archive-post-title" href="/en/2015/07/20/Android-Performance-Memory-Java/">Android Code Memory Optimization Suggestions - Java (Official)</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">05/29</span>
@@ -2650,11 +2653,11 @@ loading="lazy"             decoding="async"
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">04/19</span>
-            <a class="archive-post-title" href="/en/2015/04/19/Android-Performance-Patterns-2/">Android Performance Patterns: Understanding Overdraw</a>
+            <a class="archive-post-title" href="/en/2015/04/19/Android-Performance-Patterns-4/">Android Performance Patterns: Profile GPU Rendering</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">04/19</span>
-            <a class="archive-post-title" href="/en/2015/04/19/Android-Performance-Patterns-4/">Android Performance Patterns: Profile GPU Rendering</a>
+            <a class="archive-post-title" href="/en/2015/04/19/Android-Performance-Patterns-2/">Android Performance Patterns: Understanding Overdraw</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">04/19</span>
@@ -2662,11 +2665,11 @@ loading="lazy"             decoding="async"
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">04/11</span>
-            <a class="archive-post-title" href="/en/2015/04/11/AndroidMemory-Open-Bitmap-Object-In-MAT/">Android Memory Optimization (3) - Viewing Original Bitmaps in MAT</a>
+            <a class="archive-post-title" href="/en/2015/04/11/AndroidMemory-Usage-Of-MAT-Pro/">Android Memory Optimization (2) - Advanced MAT Usage</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">04/11</span>
-            <a class="archive-post-title" href="/en/2015/04/11/AndroidMemory-Usage-Of-MAT-Pro/">Android Memory Optimization (2) - Advanced MAT Usage</a>
+            <a class="archive-post-title" href="/en/2015/04/11/AndroidMemory-Open-Bitmap-Object-In-MAT/">Android Memory Optimization (3) - Viewing Original Bitmaps in MAT</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">04/11</span>
@@ -2682,11 +2685,11 @@ loading="lazy"             decoding="async"
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">03/15</span>
-            <a class="archive-post-title" href="/en/2015/03/15/android-tips-round-up-5/">Android Tips Round-Up, Part 5</a>
+            <a class="archive-post-title" href="/en/2015/03/15/android-tips-round-up-4/">Android Tips Round-Up, Part 4</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">03/15</span>
-            <a class="archive-post-title" href="/en/2015/03/15/android-tips-round-up-4/">Android Tips Round-Up, Part 4</a>
+            <a class="archive-post-title" href="/en/2015/03/15/android-tips-round-up-5/">Android Tips Round-Up, Part 5</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">02/04</span>
@@ -2745,22 +2748,6 @@ loading="lazy"             decoding="async"
 
         <div class="sidebar-panel-tags">
     <div class="sidebar-tags-name">
-            <span class="sidebar-tag-name" data-tags="Yearly Recommendations">
-                <span class="iconfont-archer">&#xe606;</span>
-                Yearly Recommendations
-            </span>
-            <span class="sidebar-tag-name" data-tags="Startup">
-                <span class="iconfont-archer">&#xe606;</span>
-                Startup
-            </span>
-            <span class="sidebar-tag-name" data-tags="Memory">
-                <span class="iconfont-archer">&#xe606;</span>
-                Memory
-            </span>
-            <span class="sidebar-tag-name" data-tags="Android">
-                <span class="iconfont-archer">&#xe606;</span>
-                Android
-            </span>
             <span class="sidebar-tag-name" data-tags="100Years">
                 <span class="iconfont-archer">&#xe606;</span>
                 100Years
@@ -2781,17 +2768,25 @@ loading="lazy"             decoding="async"
                 <span class="iconfont-archer">&#xe606;</span>
                 Health Data
             </span>
+            <span class="sidebar-tag-name" data-tags="Yearly Recommendations">
+                <span class="iconfont-archer">&#xe606;</span>
+                Yearly Recommendations
+            </span>
+            <span class="sidebar-tag-name" data-tags="Startup">
+                <span class="iconfont-archer">&#xe606;</span>
+                Startup
+            </span>
+            <span class="sidebar-tag-name" data-tags="Memory">
+                <span class="iconfont-archer">&#xe606;</span>
+                Memory
+            </span>
+            <span class="sidebar-tag-name" data-tags="Android">
+                <span class="iconfont-archer">&#xe606;</span>
+                Android
+            </span>
             <span class="sidebar-tag-name" data-tags="Jank">
                 <span class="iconfont-archer">&#xe606;</span>
                 Jank
-            </span>
-            <span class="sidebar-tag-name" data-tags="Perfetto">
-                <span class="iconfont-archer">&#xe606;</span>
-                Perfetto
-            </span>
-            <span class="sidebar-tag-name" data-tags="Systrace">
-                <span class="iconfont-archer">&#xe606;</span>
-                Systrace
             </span>
             <span class="sidebar-tag-name" data-tags="Year in Review">
                 <span class="iconfont-archer">&#xe606;</span>
@@ -2801,17 +2796,49 @@ loading="lazy"             decoding="async"
                 <span class="iconfont-archer">&#xe606;</span>
                 Knowledge Planet
             </span>
+            <span class="sidebar-tag-name" data-tags="Perfetto">
+                <span class="iconfont-archer">&#xe606;</span>
+                Perfetto
+            </span>
+            <span class="sidebar-tag-name" data-tags="Systrace">
+                <span class="iconfont-archer">&#xe606;</span>
+                Systrace
+            </span>
+            <span class="sidebar-tag-name" data-tags="Essays">
+                <span class="iconfont-archer">&#xe606;</span>
+                Essays
+            </span>
+            <span class="sidebar-tag-name" data-tags="ANR">
+                <span class="iconfont-archer">&#xe606;</span>
+                ANR
+            </span>
             <span class="sidebar-tag-name" data-tags="Performance">
                 <span class="iconfont-archer">&#xe606;</span>
                 Performance
             </span>
-            <span class="sidebar-tag-name" data-tags="AOSP">
+            <span class="sidebar-tag-name" data-tags="Tools">
                 <span class="iconfont-archer">&#xe606;</span>
-                AOSP
+                Tools
+            </span>
+            <span class="sidebar-tag-name" data-tags="RenderThread">
+                <span class="iconfont-archer">&#xe606;</span>
+                RenderThread
+            </span>
+            <span class="sidebar-tag-name" data-tags="Linux">
+                <span class="iconfont-archer">&#xe606;</span>
+                Linux
             </span>
             <span class="sidebar-tag-name" data-tags="Framework">
                 <span class="iconfont-archer">&#xe606;</span>
                 Framework
+            </span>
+            <span class="sidebar-tag-name" data-tags="Java">
+                <span class="iconfont-archer">&#xe606;</span>
+                Java
+            </span>
+            <span class="sidebar-tag-name" data-tags="AOSP">
+                <span class="iconfont-archer">&#xe606;</span>
+                AOSP
             </span>
             <span class="sidebar-tag-name" data-tags="AIW">
                 <span class="iconfont-archer">&#xe606;</span>
@@ -2821,13 +2848,9 @@ loading="lazy"             decoding="async"
                 <span class="iconfont-archer">&#xe606;</span>
                 Open Source
             </span>
-            <span class="sidebar-tag-name" data-tags="Essays">
+            <span class="sidebar-tag-name" data-tags="DelayLoad">
                 <span class="iconfont-archer">&#xe606;</span>
-                Essays
-            </span>
-            <span class="sidebar-tag-name" data-tags="ANR">
-                <span class="iconfont-archer">&#xe606;</span>
-                ANR
+                DelayLoad
             </span>
             <span class="sidebar-tag-name" data-tags="Agent OS">
                 <span class="iconfont-archer">&#xe606;</span>
@@ -2841,25 +2864,21 @@ loading="lazy"             decoding="async"
                 <span class="iconfont-archer">&#xe606;</span>
                 Mobile OS
             </span>
-            <span class="sidebar-tag-name" data-tags="RenderThread">
+            <span class="sidebar-tag-name" data-tags="SQL">
                 <span class="iconfont-archer">&#xe606;</span>
-                RenderThread
+                SQL
             </span>
-            <span class="sidebar-tag-name" data-tags="Tools">
+            <span class="sidebar-tag-name" data-tags="TraceProcessor">
                 <span class="iconfont-archer">&#xe606;</span>
-                Tools
+                TraceProcessor
             </span>
-            <span class="sidebar-tag-name" data-tags="Linux">
+            <span class="sidebar-tag-name" data-tags="SDK">
                 <span class="iconfont-archer">&#xe606;</span>
-                Linux
+                SDK
             </span>
-            <span class="sidebar-tag-name" data-tags="Java">
+            <span class="sidebar-tag-name" data-tags="TraceEvent">
                 <span class="iconfont-archer">&#xe606;</span>
-                Java
-            </span>
-            <span class="sidebar-tag-name" data-tags="DelayLoad">
-                <span class="iconfont-archer">&#xe606;</span>
-                DelayLoad
+                TraceEvent
             </span>
             <span class="sidebar-tag-name" data-tags="Performance Optimization">
                 <span class="iconfont-archer">&#xe606;</span>
@@ -2909,41 +2928,9 @@ loading="lazy"             decoding="async"
                 <span class="iconfont-archer">&#xe606;</span>
                 heapprofd
             </span>
-            <span class="sidebar-tag-name" data-tags="SQL">
-                <span class="iconfont-archer">&#xe606;</span>
-                SQL
-            </span>
-            <span class="sidebar-tag-name" data-tags="TraceProcessor">
-                <span class="iconfont-archer">&#xe606;</span>
-                TraceProcessor
-            </span>
-            <span class="sidebar-tag-name" data-tags="SDK">
-                <span class="iconfont-archer">&#xe606;</span>
-                SDK
-            </span>
-            <span class="sidebar-tag-name" data-tags="TraceEvent">
-                <span class="iconfont-archer">&#xe606;</span>
-                TraceEvent
-            </span>
             <span class="sidebar-tag-name" data-tags="Field">
                 <span class="iconfont-archer">&#xe606;</span>
                 Field
-            </span>
-            <span class="sidebar-tag-name" data-tags="Camera">
-                <span class="iconfont-archer">&#xe606;</span>
-                Camera
-            </span>
-            <span class="sidebar-tag-name" data-tags="Audio">
-                <span class="iconfont-archer">&#xe606;</span>
-                Audio
-            </span>
-            <span class="sidebar-tag-name" data-tags="GPU">
-                <span class="iconfont-archer">&#xe606;</span>
-                GPU
-            </span>
-            <span class="sidebar-tag-name" data-tags="Power">
-                <span class="iconfont-archer">&#xe606;</span>
-                Power
             </span>
             <span class="sidebar-tag-name" data-tags="Input">
                 <span class="iconfont-archer">&#xe606;</span>
@@ -2953,25 +2940,37 @@ loading="lazy"             decoding="async"
                 <span class="iconfont-archer">&#xe606;</span>
                 Latency
             </span>
+            <span class="sidebar-tag-name" data-tags="GPU">
+                <span class="iconfont-archer">&#xe606;</span>
+                GPU
+            </span>
+            <span class="sidebar-tag-name" data-tags="Power">
+                <span class="iconfont-archer">&#xe606;</span>
+                Power
+            </span>
             <span class="sidebar-tag-name" data-tags="MAT">
                 <span class="iconfont-archer">&#xe606;</span>
                 MAT
             </span>
-            <span class="sidebar-tag-name" data-tags="Programmer">
+            <span class="sidebar-tag-name" data-tags="Camera">
                 <span class="iconfont-archer">&#xe606;</span>
-                Programmer
+                Camera
+            </span>
+            <span class="sidebar-tag-name" data-tags="Audio">
+                <span class="iconfont-archer">&#xe606;</span>
+                Audio
             </span>
             <span class="sidebar-tag-name" data-tags="HashMap">
                 <span class="iconfont-archer">&#xe606;</span>
                 HashMap
             </span>
+            <span class="sidebar-tag-name" data-tags="Programmer">
+                <span class="iconfont-archer">&#xe606;</span>
+                Programmer
+            </span>
             <span class="sidebar-tag-name" data-tags="Singleton">
                 <span class="iconfont-archer">&#xe606;</span>
                 Singleton
-            </span>
-            <span class="sidebar-tag-name" data-tags="Nexus">
-                <span class="iconfont-archer">&#xe606;</span>
-                Nexus
             </span>
             <span class="sidebar-tag-name" data-tags="Annual Recommendations">
                 <span class="iconfont-archer">&#xe606;</span>
@@ -2989,9 +2988,9 @@ loading="lazy"             decoding="async"
                 <span class="iconfont-archer">&#xe606;</span>
                 Local Models
             </span>
-            <span class="sidebar-tag-name" data-tags="AI Agent">
+            <span class="sidebar-tag-name" data-tags="Nexus">
                 <span class="iconfont-archer">&#xe606;</span>
-                AI Agent
+                Nexus
             </span>
             <span class="sidebar-tag-name" data-tags="Sharp Tools">
                 <span class="iconfont-archer">&#xe606;</span>
@@ -3000,6 +2999,10 @@ loading="lazy"             decoding="async"
             <span class="sidebar-tag-name" data-tags="Productivity">
                 <span class="iconfont-archer">&#xe606;</span>
                 Productivity
+            </span>
+            <span class="sidebar-tag-name" data-tags="AI Agent">
+                <span class="iconfont-archer">&#xe606;</span>
+                AI Agent
             </span>
             <span class="sidebar-tag-name" data-tags="SmartPerfetto">
                 <span class="iconfont-archer">&#xe606;</span>
@@ -3025,13 +3028,13 @@ loading="lazy"             decoding="async"
                 <span class="iconfont-archer">&#xe606;</span>
                 Process
             </span>
-            <span class="sidebar-tag-name" data-tags="Stutter">
-                <span class="iconfont-archer">&#xe606;</span>
-                Stutter
-            </span>
             <span class="sidebar-tag-name" data-tags="Overdraw">
                 <span class="iconfont-archer">&#xe606;</span>
                 Overdraw
+            </span>
+            <span class="sidebar-tag-name" data-tags="Stutter">
+                <span class="iconfont-archer">&#xe606;</span>
+                Stutter
             </span>
             <span class="sidebar-tag-name" data-tags="Reading Notes">
                 <span class="iconfont-archer">&#xe606;</span>
@@ -3041,33 +3044,33 @@ loading="lazy"             decoding="async"
                 <span class="iconfont-archer">&#xe606;</span>
                 The Programmer's Apprenticeship
             </span>
-            <span class="sidebar-tag-name" data-tags="Design Principles">
-                <span class="iconfont-archer">&#xe606;</span>
-                Design Principles
-            </span>
             <span class="sidebar-tag-name" data-tags="Testing">
                 <span class="iconfont-archer">&#xe606;</span>
                 Testing
             </span>
-            <span class="sidebar-tag-name" data-tags="Game Programming">
+            <span class="sidebar-tag-name" data-tags="Design Principles">
                 <span class="iconfont-archer">&#xe606;</span>
-                Game Programming
-            </span>
-            <span class="sidebar-tag-name" data-tags="Reading">
-                <span class="iconfont-archer">&#xe606;</span>
-                Reading
-            </span>
-            <span class="sidebar-tag-name" data-tags="Internet">
-                <span class="iconfont-archer">&#xe606;</span>
-                Internet
+                Design Principles
             </span>
             <span class="sidebar-tag-name" data-tags="User Experience">
                 <span class="iconfont-archer">&#xe606;</span>
                 User Experience
             </span>
+            <span class="sidebar-tag-name" data-tags="Internet">
+                <span class="iconfont-archer">&#xe606;</span>
+                Internet
+            </span>
             <span class="sidebar-tag-name" data-tags="Liqi">
                 <span class="iconfont-archer">&#xe606;</span>
                 Liqi
+            </span>
+            <span class="sidebar-tag-name" data-tags="Reading">
+                <span class="iconfont-archer">&#xe606;</span>
+                Reading
+            </span>
+            <span class="sidebar-tag-name" data-tags="Game Programming">
+                <span class="iconfont-archer">&#xe606;</span>
+                Game Programming
             </span>
             <span class="sidebar-tag-name" data-tags="Community">
                 <span class="iconfont-archer">&#xe606;</span>
@@ -3091,33 +3094,33 @@ loading="lazy"             decoding="async"
 
         <div class="sidebar-panel-categories">
     <div class="sidebar-categories-name">
-        <span class="sidebar-category-name" data-categories="Casual Notes">
-            <span class="iconfont-archer">&#xe60a;</span>
-            Casual Notes
-        </span>
         <span class="sidebar-category-name" data-categories="Product">
             <span class="iconfont-archer">&#xe60a;</span>
             Product
+        </span>
+        <span class="sidebar-category-name" data-categories="Casual Notes">
+            <span class="iconfont-archer">&#xe60a;</span>
+            Casual Notes
         </span>
         <span class="sidebar-category-name" data-categories="Reading Notes">
             <span class="iconfont-archer">&#xe60a;</span>
             Reading Notes
         </span>
-        <span class="sidebar-category-name" data-categories="Essays">
-            <span class="iconfont-archer">&#xe60a;</span>
-            Essays
-        </span>
         <span class="sidebar-category-name" data-categories="Android">
             <span class="iconfont-archer">&#xe60a;</span>
             Android
         </span>
-        <span class="sidebar-category-name" data-categories="AI">
+        <span class="sidebar-category-name" data-categories="Essays">
             <span class="iconfont-archer">&#xe60a;</span>
-            AI
+            Essays
         </span>
         <span class="sidebar-category-name" data-categories="Java">
             <span class="iconfont-archer">&#xe60a;</span>
             Java
+        </span>
+        <span class="sidebar-category-name" data-categories="AI">
+            <span class="iconfont-archer">&#xe60a;</span>
+            AI
         </span>
         <span class="sidebar-category-name" data-categories="Android Performance Optimization">
             <span class="iconfont-archer">&#xe60a;</span>

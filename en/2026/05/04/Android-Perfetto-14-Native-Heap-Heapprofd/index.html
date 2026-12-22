@@ -11,17 +11,17 @@
                     <meta name="copyright" content="Gracker">
                       <meta name="keywords" content="Android,Performance,AndroidPerformance,性能,优化,性能优化,Perf,Flutter,Linux,LinuxPerformance,AndroidFramework,Framework,Android Performance,Flutter,Kotlin,Memory,内存,流畅性,卡顿,响应速度,Jank,Smooth,Android Framework,ANR,Crash,Dalvik,ART,Jetpack,Compose,Optimization,Startup,Perfetto,Systrace,RenderThread,Java,Responsiveness,Smoothness">
                           <meta name="description" content="Technical blog about Android system performance optimization">
-                          <meta name="description" content="The hardest part of a memory problem is that a rising number does not immediately tell you what is growing. dumpsys meminfo provides RSS&#x2F;PSS, and a Java heap dump reveals object retention relatio">
+                          <meta name="description" content="Suppose dumpsys meminfo shows a growing process, but a Java heap dump shows no corresponding increase in retained objects. I’d check where the growth appears in meminfo and, where permissions allow, i">
 <meta property="og:type" content="article">
 <meta property="og:title" content="Android Perfetto Series 14: heapprofd and Memory Profiling">
 <meta property="og:url" content="https://androidperformance.com/en/2026/05/04/Android-Perfetto-14-Native-Heap-Heapprofd/index.html">
 <meta property="og:site_name" content="Android Performance">
-<meta property="og:description" content="The hardest part of a memory problem is that a rising number does not immediately tell you what is growing. dumpsys meminfo provides RSS&#x2F;PSS, and a Java heap dump reveals object retention relatio">
+<meta property="og:description" content="Suppose dumpsys meminfo shows a growing process, but a Java heap dump shows no corresponding increase in retained objects. I’d check where the growth appears in meminfo and, where permissions allow, i">
 <meta property="og:locale" content="en_US">
 <meta property="og:image" content="https://androidperformance.com/en/images/Perfetto-11-18-Diagrams/04-heapprofd-flow.png">
 <meta property="og:image" content="https://androidperformance.com/en/images/Perfetto-11-18-Diagrams/05-heap-profile-reading.png">
 <meta property="article:published_time" content="2026-05-04T02:14:00.000Z">
-<meta property="article:modified_time" content="2026-11-02T18:15:25.661Z">
+<meta property="article:modified_time" content="2026-12-21T16:00:00.000Z">
 <meta property="article:author" content="Gracker">
 <meta property="article:tag" content="Memory">
 <meta property="article:tag" content="Android">
@@ -236,7 +236,7 @@ loading="lazy"             decoding="async"
 
                 <!-- 文章字数统计 -->
                     <div class="post-intro-read">
-                        <span>Word count: <span class="post-count word-count">5.7k</span>Reading time: <span class="post-count reading-time">35 min</span></span>
+                        <span>Word count: <span class="post-count word-count">5.8k</span>Reading time: <span class="post-count reading-time">36 min</span></span>
                     </div>
                 <div class="post-intro-meta">
                     <!-- 撰写日期 -->
@@ -302,10 +302,8 @@ loading="lazy"             decoding="async"
             <div class="container container-unloaded">
                 <main class="main post-page">
     <article class="article-entry">
-        <p>The hardest part of a memory problem is that a rising number does not immediately tell you what is growing. <code>dumpsys meminfo</code> provides RSS&#x2F;PSS, and a Java heap dump reveals object retention relationships. But for JNI&#x2F;C++, CPU-side Skia&#x2F;Bitmap allocations, and native wrappers in media players, you often also need to know which call stack issued the malloc&#x2F;new request.</p>
-<p>This article covers heapprofd. Its value is bringing native allocations, frees, and call stacks into a Perfetto trace, where you can inspect them alongside application events, thread scheduling, and Binder on the same timeline.</p>
-<p>Use heapprofd after confirming the trend. I would split the growth between native heap, graphics buffers, and other mappings with meminfo or smaps before opening a flamegraph. Otherwise, it is easy to chase a malloc stack when the growth came from GraphicBuffer. This article does not address Java object references or graphics backing memory.</p>
-<p>We will cover when to use heapprofd, how to capture a profile, how to read it in the UI and SQL, how to interpret sampling intervals and symbolization, and finally what to check before publishing a report.</p>
+        <p>Suppose <code>dumpsys meminfo</code> shows a growing process, but a Java heap dump shows no corresponding increase in retained objects. I’d check where the growth appears in meminfo and, where permissions allow, in smaps. If it’s in graphics buffers, a tour of malloc stacks could take us in the wrong direction.</p>
+<p>If malloc or new looks responsible, heapprofd puts sampled allocations, frees and call stacks on the same timeline as app events. That lets us ask which allocations survived a particular operation. RSS, Java references and graphics backing memory each need their own evidence.</p>
 <span id="more"></span>
 
 <blockquote>
@@ -324,14 +322,14 @@ loading="lazy"             decoding="async"
 <li><a target="_blank" rel="noopener" href="https://www.androidperformance.com/en/2025/08/05/Android-Perfetto-08-Vsync/">Android Perfetto Series 8: Understanding Vsync and Performance Analysis</a></li>
 <li><a target="_blank" rel="noopener" href="https://www.androidperformance.com/en/2025/11/12/Android-Perfetto-09-CPU/">Android Perfetto Series 9: Interpreting CPU Information</a></li>
 <li><a target="_blank" rel="noopener" href="https://www.androidperformance.com/en/2025/11/16/Android-Perfetto-10-Binder/">Android Perfetto Series 10: Binder Scheduling and Lock Contention</a></li>
-<li><a target="_blank" rel="noopener" href="https://www.androidperformance.com/en/2026/05/04/Android-Perfetto-11-PerfettoSQL-TraceProcessor-Automation/">Android Perfetto Series 11: PerfettoSQL, Trace Processor and Regression Detection</a></li>
-<li><a target="_blank" rel="noopener" href="https://www.androidperformance.com/en/2026/05/04/Android-Perfetto-12-Trace-Dataflow-And-Loss/">Android Perfetto Series 12: Trace Dataflow and Data Loss</a></li>
-<li><a target="_blank" rel="noopener" href="https://www.androidperformance.com/en/2026/05/04/Android-Perfetto-13-Track-Event-SDK/">Android Perfetto Series 13: Perfetto SDK, Track Event and App Field Traces</a></li>
+<li><a target="_blank" rel="noopener" href="https://www.androidperformance.com/en/2026/05/04/Android-Perfetto-11-PerfettoSQL-TraceProcessor-Automation/">Android Perfetto Series 11: PerfettoSQL, Trace Processor, and Regression Detection</a></li>
+<li><a target="_blank" rel="noopener" href="https://www.androidperformance.com/en/2026/05/04/Android-Perfetto-12-Trace-Dataflow-And-Loss/">Android Perfetto Series 12: Trace Dataflow and Data Loss Troubleshooting</a></li>
+<li><a target="_blank" rel="noopener" href="https://www.androidperformance.com/en/2026/05/04/Android-Perfetto-13-Track-Event-SDK/">Android Perfetto Series 13: Perfetto SDK, Track Event, and App Field Tracing</a></li>
 <li><a target="_blank" rel="noopener" href="https://www.androidperformance.com/en/2026/05/04/Android-Perfetto-14-Native-Heap-Heapprofd/">Android Perfetto Series 14: heapprofd and Memory Profiling</a></li>
-<li><a target="_blank" rel="noopener" href="https://www.androidperformance.com/en/2026/05/04/Android-Perfetto-15-Boot-And-Long-Running-Field-Tracing/">Android Perfetto Series 15: Boot Traces and Long-running Field Tracing</a></li>
-<li><a target="_blank" rel="noopener" href="https://www.androidperformance.com/en/2026/05/04/Android-Perfetto-16-GPU-Power-Counters/">Android Perfetto Series 16: GPU, Power Counters and Hardware Bottlenecks</a></li>
-<li><a target="_blank" rel="noopener" href="https://www.androidperformance.com/en/2026/05/04/Android-Perfetto-17-Engineering-Domain-And-Platform-Tracing/">Android Perfetto Series 17: Scenario Automation and Platform Tracing</a></li>
-<li><a target="_blank" rel="noopener" href="https://www.androidperformance.com/en/2026/05/04/Android-Perfetto-18-Input-Response-Latency/">Android Perfetto Series 18: Input Response Latency</a></li>
+<li><a target="_blank" rel="noopener" href="https://www.androidperformance.com/en/2026/05/04/Android-Perfetto-15-Boot-And-Long-Running-Field-Tracing/">Android Perfetto Series 15: Boot Traces, Long-Running Field Traces, and Capturing Intermittent Problems</a></li>
+<li><a target="_blank" rel="noopener" href="https://www.androidperformance.com/en/2026/05/04/Android-Perfetto-16-GPU-Power-Counters/">Android Perfetto Series 16: GPU, Power Counters, and Hardware Bottleneck Analysis</a></li>
+<li><a target="_blank" rel="noopener" href="https://www.androidperformance.com/en/2026/05/04/Android-Perfetto-17-Engineering-Domain-And-Platform-Tracing/">Android Perfetto Series 17: Domain Automation, Issue Checklists, and Platform Infrastructure</a></li>
+<li><a target="_blank" rel="noopener" href="https://www.androidperformance.com/en/2026/05/04/Android-Perfetto-18-Input-Response-Latency/">Android Perfetto Series 18: Response Latency in Practice, from Input Events to First-Frame Feedback</a></li>
 <li><a target="_blank" rel="noopener" href="https://www.bilibili.com/video/BV1oi82efE4D/?vd_source=0c6d2191e785de0a36dc21a9da7e664e">Video (Bilibili) - Android Perfetto Basics and Case Studies</a></li>
 <li><a target="_blank" rel="noopener" href="https://www.bilibili.com/video/BV17A6bBLECu/">Video (Bilibili) - Android Perfetto: Trace Graph Types - AOSP, WebView, Flutter + OEM System Optimization</a></li>
 </ol>
@@ -373,7 +371,7 @@ loading="lazy"             decoding="async"
 <p>By default, heapprofd accounts for the bytes the target process requests from allocators such as libc malloc&#x2F;free and new&#x2F;delete. This is not RSS, and it does not cover all native backing memory.</p>
 <p>Attaching to a running process does not reconstruct allocations made before profiling started. “Unreleased” covers sampled allocations observed during this profiling run, not the process’s entire lifetime merely because its name matched.</p>
 <p>GraphicBuffer, dma-buf, GPU textures, driver-side allocations, direct mmap&#x2F;memfd&#x2F;ashmem allocations, and allocators that bypass libc malloc are outside the default malloc accounting. For malloc-backed arenas, you may see only the large arena allocation, not the objects inside it. To include a custom allocator, use heapprofd’s custom allocator API (<code>AHeapProfile_registerHeap</code> and related APIs; this requires linking the client library and changing the allocation path), then name the custom heap in <code>heapprofd_config.heaps</code>. This requires dedicated integration work; it is not a default capability. For graphics memory, start with meminfo Graphics&#x2F;GL, dmabuf, GPU&#x2F;graphics counters, and SurfaceFlinger &#x2F; BufferQueue relationships.</p>
-<p>heapprofd only adds malloc&#x2F;new evidence along app&#x2F;HWUI&#x2F;Skia&#x2F;JNI paths.</p>
+<p>For app, HWUI, Skia and JNI code, heapprofd can help trace allocations that go through malloc or new.</p>
 <p>Use this table to choose the next step:</p>
 <table>
 <thead>
@@ -415,7 +413,8 @@ loading="lazy"             decoding="async"
 <p><img src="/en/images/Perfetto-11-18-Diagrams/04-heapprofd-flow.png" alt="From native allocation sampling to call stacks"></p>
 <p><em>Conceptual diagram: heapprofd samples native allocations and records call stacks; a Heap Profile is not an RSS ledger.</em></p>
 <p>The “Sampling &amp; Call Stack” box abbreviates two stages: the target copies sampled raw stacks&#x2F;registers into shared memory, then heapprofd asynchronously unwinds and accounts for them before writing trace data. Full symbolization does not happen synchronously on every malloc.</p>
-<h2 id="When-to-Use-heapprofd"><a href="#When-to-Use-heapprofd" class="headerlink" title="When to Use heapprofd"></a>When to Use heapprofd</h2><p>When a Java heap dump cannot explain the growth, first identify which memory category is growing. Proceed to heapprofd only when the native heap or native wrappers are clearly suspect.</p>
+<h2 id="When-to-Use-heapprofd"><a href="#When-to-Use-heapprofd" class="headerlink" title="When to Use heapprofd"></a>When to Use heapprofd</h2><p>If a process already uses hundreds of MiB, can attaching heapprofd recover the allocation stacks for that memory? Look at <a target="_blank" rel="noopener" href="https://android.googlesource.com/platform/bionic/+/refs/tags/android-15.0.0_r1/libc/bionic/malloc_heapprofd.cpp#51">Bionic in Android 15</a>. On the signal path for a running process, it first installs temporary hooks. A subsequent malloc starts a separate thread to install the profiling hooks. Only then can new activity on those paths be sampled. To investigate what a page leaves behind, confirm that profiling has started before opening the page.</p>
+<p>When a Java heap dump cannot explain the growth, first identify which memory category is growing. Proceed to heapprofd only when the native heap or native wrappers are clearly suspect.</p>
 <p>heapprofd is suitable for these problems:</p>
 <ul>
 <li>Native Heap &#x2F; malloc wrappers keep growing, but a Java heap dump shows no obvious object retention.</li>
@@ -448,7 +447,8 @@ loading="lazy"             decoding="async"
 <figure class="highlight protobuf"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br><span class="line">37</span><br><span class="line">38</span><br><span class="line">39</span><br><span class="line">40</span><br><span class="line">41</span><br><span class="line">42</span><br><span class="line">43</span><br><span class="line">44</span><br><span class="line">45</span><br><span class="line">46</span><br><span class="line">47</span><br><span class="line">48</span><br><span class="line">49</span><br><span class="line">50</span><br><span class="line">51</span><br><span class="line">52</span><br><span class="line">53</span><br><span class="line">54</span><br><span class="line">55</span><br><span class="line">56</span><br><span class="line">57</span><br><span class="line">58</span><br><span class="line">59</span><br><span class="line">60</span><br><span class="line">61</span><br><span class="line">62</span><br><span class="line">63</span><br><span class="line">64</span><br><span class="line">65</span><br><span class="line">66</span><br><span class="line">67</span><br><span class="line">68</span><br><span class="line">69</span><br><span class="line">70</span><br><span class="line">71</span><br><span class="line">72</span><br><span class="line">73</span><br><span class="line">74</span><br><span class="line">75</span><br><span class="line">76</span><br><span class="line">77</span><br><span class="line">78</span><br><span class="line">79</span><br></pre></td><td class="code"><pre><span class="line">duration_ms: <span class="number">15000</span></span><br><span class="line"></span><br><span class="line">buffers &#123; size_kb: <span class="number">65536</span> fill_policy: DISCARD &#125; # <span class="number">0</span>: heapprofd</span><br><span class="line">buffers &#123; size_kb: <span class="number">16384</span>  fill_policy: RING_BUFFER &#125; # <span class="number">1</span>: system context</span><br><span class="line"></span><br><span class="line">data_sources &#123;</span><br><span class="line">  config &#123;</span><br><span class="line">    name: <span class="string">&quot;linux.process_stats&quot;</span></span><br><span class="line">    target_buffer: <span class="number">1</span></span><br><span class="line">    process_stats_config &#123;</span><br><span class="line">      scan_all_processes_on_start: <span class="literal">true</span></span><br><span class="line">      proc_stats_poll_ms: <span class="number">1000</span></span><br><span class="line">    &#125;</span><br><span class="line">  &#125;</span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line">data_sources &#123;</span><br><span class="line">  config &#123;</span><br><span class="line">    name: <span class="string">&quot;linux.sys_stats&quot;</span></span><br><span class="line">    target_buffer: <span class="number">1</span></span><br><span class="line">    sys_stats_config &#123;</span><br><span class="line">      meminfo_period_ms: <span class="number">1000</span></span><br><span class="line">      meminfo_counters: MEMINFO_MEM_AVAILABLE</span><br><span class="line">      meminfo_counters: MEMINFO_CACHED</span><br><span class="line">      meminfo_counters: MEMINFO_SWAP_FREE</span><br><span class="line">      meminfo_counters: MEMINFO_ZRAM</span><br><span class="line">      vmstat_period_ms: <span class="number">1000</span></span><br><span class="line">      vmstat_counters: VMSTAT_PGFAULT</span><br><span class="line">      vmstat_counters: VMSTAT_PGMAJFAULT</span><br><span class="line">      vmstat_counters: VMSTAT_OOM_KILL</span><br><span class="line">    &#125;</span><br><span class="line">  &#125;</span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line">data_sources &#123;</span><br><span class="line">  config &#123;</span><br><span class="line">    name: <span class="string">&quot;linux.ftrace&quot;</span></span><br><span class="line">    target_buffer: <span class="number">1</span></span><br><span class="line">    ftrace_config &#123;</span><br><span class="line">      ftrace_events: <span class="string">&quot;sched/sched_switch&quot;</span></span><br><span class="line">      ftrace_events: <span class="string">&quot;sched/sched_waking&quot;</span></span><br><span class="line">      atrace_categories: <span class="string">&quot;am&quot;</span></span><br><span class="line">      atrace_categories: <span class="string">&quot;view&quot;</span></span><br><span class="line">      atrace_apps: <span class="string">&quot;com.example.app&quot;</span></span><br><span class="line">    &#125;</span><br><span class="line">  &#125;</span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line">data_sources &#123;</span><br><span class="line">  config &#123;</span><br><span class="line">    name: <span class="string">&quot;track_event&quot;</span></span><br><span class="line">    target_buffer: <span class="number">1</span></span><br><span class="line">    track_event_config &#123;</span><br><span class="line">      disabled_categories: <span class="string">&quot;*&quot;</span></span><br><span class="line">      enabled_categories: <span class="string">&quot;memory&quot;</span></span><br><span class="line">      enabled_categories: <span class="string">&quot;app&quot;</span></span><br><span class="line">    &#125;</span><br><span class="line">  &#125;</span><br><span class="line">  producer_name_filter: <span class="string">&quot;com.example.app&quot;</span></span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line">data_sources &#123;</span><br><span class="line">  config &#123;</span><br><span class="line">    name: <span class="string">&quot;android.heapprofd&quot;</span></span><br><span class="line">    target_buffer: <span class="number">0</span></span><br><span class="line">    heapprofd_config &#123;</span><br><span class="line">      sampling_interval_bytes: <span class="number">4096</span></span><br><span class="line">      process_cmdline: <span class="string">&quot;com.example.app&quot;</span></span><br><span class="line">      continuous_dump_config &#123;</span><br><span class="line">        dump_phase_ms: <span class="number">5000</span></span><br><span class="line">        dump_interval_ms: <span class="number">5000</span></span><br><span class="line">      &#125;</span><br><span class="line">      shmem_size_bytes: <span class="number">8388608</span></span><br><span class="line">      block_client: <span class="literal">false</span></span><br><span class="line">      max_heapprofd_memory_kb: <span class="number">262144</span></span><br><span class="line">      max_heapprofd_cpu_secs: <span class="number">30</span></span><br><span class="line">    &#125;</span><br><span class="line">  &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
 
 <p>This is still a native heap template, not a graphics memory template. For GraphicBuffer, dma-buf, GPU textures, and Surface buffers, additionally compare dmabuf data, GPU&#x2F;graphics counters, <code>dumpsys meminfo</code> Graphics&#x2F;GL, and SurfaceFlinger layer &#x2F; buffer information. heapprofd can only establish whether malloc&#x2F;new contributes corresponding allocations.</p>
-<p>These central buffers total 80 MiB, below the default 128 MiB limit when extra guardrails are enabled; the original 160 MiB config could be rejected. Measure dump bursts to size them. A full DISCARD buffer drops new data, potentially damaging the final dump. RING may overwrite historical profile packets, interned stacks, or statistics, so it is not an unconditional replacement. First reduce targets, duration, or sampling density, then assess memory and file-writing budgets.</p>
+<p>Here heapprofd gets 64 MiB and the system signals get 16 MiB. The 80 MiB total fits under the default 128 MiB limit with extra guardrails enabled in v58.3. A single dump can still exceed the space left at its peak.</p>
+<p>If the last dump is missing, check whether the DISCARD buffer filled up. Switching to RING_BUFFER can cost you earlier dumps and the interned strings needed to reconstruct stacks. First try fewer targets, a shorter recording or a lower sampling rate.</p>
 <p>For ad hoc investigation, piping the PBTX directly into <code>perfetto</code> through stdin is the most reliable approach. Place the Android output under <code>/data/misc/perfetto-traces/</code>:</p>
 <figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">adb push config.pbtx /data/local/tmp/config.pbtx</span><br><span class="line">adb shell <span class="string">&#x27;cat /data/local/tmp/config.pbtx | perfetto -c - --txt -o /data/misc/perfetto-traces/heap.pftrace&#x27;</span></span><br><span class="line">adb pull /data/misc/perfetto-traces/heap.pftrace .</span><br></pre></td></tr></table></figure>
 
@@ -456,7 +456,7 @@ loading="lazy"             decoding="async"
 <p>A laboratory leak test can evaluate block_client&#x3D;true with block_client_timeout_us, trading target malloc-path progress for a chance to keep up, not a lossless guarantee. v58.3 requires a timeout above 100 microseconds for retries and still stops at timeout. Android 10&#x2F;11 also have known small-buffer&#x2F;blocking lockup issues. Start interaction tests nonblocking and check overruns, non-finalized state, actual dumps, and window coverage. max_heapprofd_memory_kb&#x2F;max_heapprofd_cpu_secs limit the profiler’s memory&#x2F;CPU time, not the target app’s heap or wall-clock duration.</p>
 <p>When adding heapprofd to a system trace, retain a small set of application markers as well. In-app <code>android.os.Trace</code> &#x2F; AndroidX Trace events go through atrace; Perfetto SDK Track Events require the <code>track_event</code> data source to be enabled separately.</p>
 <p>A media-player scenario, for example, should have at least four marker categories: <code>operation_start</code>, <code>steady_state</code>, <code>operation_end</code>, and <code>release_done/gc_idle_done</code>. Without a release marker, the conclusion can only be “retained allocations increased after the operation,” not “a leak.” The official documentation lists <code>android.log</code> support for userdebug. A rooted user build may also capture it if logd&#x2F;SELinux permissions allow, but <code>adb root</code> alone does not establish support on every device. On ordinary production user builds, do not assume this configuration captures logcat evidence by default.</p>
-<h2 id="Reading-Heap-Profiles-in-the-UI"><a href="#Reading-Heap-Profiles-in-the-UI" class="headerlink" title="Reading Heap Profiles in the UI"></a>Reading Heap Profiles in the UI</h2><p>Older UIs commonly displayed heap-profile dumps as diamonds; the two diagrams retain that schematic style and are not current UI screenshots. Perfetto v58.3 displays profiling intervals as slices for the target process&#x2F;heap. Click a slice for its flamegraph or select consecutive slices to summarize a window. Check process, heap, and selected time range first.</p>
+<h2 id="Reading-Heap-Profiles-in-the-UI"><a href="#Reading-Heap-Profiles-in-the-UI" class="headerlink" title="Reading Heap Profiles in the UI"></a>Reading Heap Profiles in the UI</h2><p>Older UIs commonly displayed heap-profile dumps as diamonds; the sampling diagram above uses that convention. Perfetto v58.3 displays profiling intervals as slices for the target process&#x2F;heap. Click a slice for its flamegraph or select consecutive slices to summarize a window. Check process, heap, and selected time range first.</p>
 <p>Selecting one v58.3 slice gives interval metrics, not an automatic sum from profiling start to its end. The UI filters callsites by net count over the selection, hiding some negative contributions from freeing allocations made before that window. Thus Unreleased is not automatically total retained memory at that instant. For before&#x2F;after retained state, use the cumulative upid&#x2F;heap SQL below after checking historical completeness. Read the profile in this order:</p>
 <ol>
 <li>Distinguish interval Unreleased from retention accumulated since profiling began; do not subtract unrelated interval values.</li>
@@ -466,7 +466,7 @@ loading="lazy"             decoding="async"
 <li>Return to the timeline and correlate the triggering operation, application Track Events, and thread execution.</li>
 </ol>
 <p><img src="/en/images/Perfetto-11-18-Diagrams/05-heap-profile-reading.png" alt="Observing retained-memory changes across continuous dumps"></p>
-<p><em>Hypothetical diagram using historical diamonds: 2→5→4 MiB are retained estimates accumulated from the same start to three dumps, not the default UI values for three separate v58.3 intervals. One point cannot establish a leak.</em></p>
+<p><em>Suppose the retained estimates at three dumps are 2, 5 and 4 MiB, all measured from the same start. How much did the app free on exit? The last two values tell us only that retention fell by a net 1 MiB. The app may have allocated more memory in the meantime.</em></p>
 <p>Do not diagnose a leak from one profile point or interval. At minimum, compare points before the operation, after the operation, and after cleanup. If memory rises after the operation and still does not fall after cleanup, inspect the unreleased call stacks.</p>
 <p>With sufficient permissions, adb shell killall -USR1 heapprofd requests an extra snapshot for all processes currently profiled by that daemon, not just this app. For example, request one before entering a page, another once the page settles, and a third after leaving it and completing release&#x2F;close&#x2F;destruction. The dump may occur after the request; inspect heap_profile.ts_end. Choose a completed baseline before the operation and an after-release dump after the cleanup marker, rather than a nearest point on the wrong side.</p>
 <p>Include “waiting for idle, finalizers, and GC to complete” in this state point only when the native backing is owned by a Java wrapper, <code>NativeAllocationRegistry</code>, or a Cleaner&#x2F;finalizer. Allocator caches and fragmentation can also mean that heapprofd values fall while RSS does not fall immediately. “Cache” is not a euphemism for “never freed”: there must be a capacity limit, evidence of hits&#x2F;reuse, and a reclamation policy on exit or under pressure. Otherwise, describe it only as suspected long-term retention.</p>
@@ -506,10 +506,12 @@ loading="lazy"             decoding="async"
 <p>For an explicit process instance and dump endpoint, inspect process&#x2F;heap_profile first, then replace NULL below with the verified upid. Positive allocations and negative frees summed through ts_end estimate retention for the observed profiling period, unlike the current UI’s single-interval Unreleased metric. heap_profile_allocation is delta-encoded per dump; ts is the dump timestamp, not each malloc’s execution time. Select libc.malloc only: com.android.art does not record frees and cannot be counted as unreleased native memory.</p>
 <figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">SELECT</span> p.upid, p.pid, p.name, p.cmdline, p.start_ts,</span><br><span class="line">       h.heap_name, h.ts <span class="keyword">AS</span> window_start_ns, h.ts_end <span class="keyword">AS</span> dump_end_ns</span><br><span class="line"><span class="keyword">FROM</span> process p</span><br><span class="line"><span class="keyword">LEFT</span> <span class="keyword">JOIN</span> heap_profile h <span class="keyword">USING</span> (upid)</span><br><span class="line"><span class="keyword">WHERE</span> p.name <span class="operator">=</span> <span class="string">&#x27;com.example.app&#x27;</span></span><br><span class="line"><span class="keyword">ORDER</span> <span class="keyword">BY</span> p.upid, h.heap_name, h.ts_end;</span><br></pre></td></tr></table></figure>
 
-<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">WITH</span> target_process <span class="keyword">AS</span> (</span><br><span class="line">  <span class="keyword">SELECT</span> upid, pid, name, cmdline</span><br><span class="line">  <span class="keyword">FROM</span> process</span><br><span class="line">  <span class="keyword">WHERE</span> upid <span class="operator">=</span> <span class="keyword">NULL</span></span><br><span class="line">),</span><br><span class="line">target_dump <span class="keyword">AS</span> (</span><br><span class="line">  <span class="keyword">SELECT</span> <span class="built_in">MAX</span>(ts_end) <span class="keyword">AS</span> dump_ts</span><br><span class="line">  <span class="keyword">FROM</span> heap_profile</span><br><span class="line">  <span class="keyword">WHERE</span> upid <span class="operator">=</span> (<span class="keyword">SELECT</span> upid <span class="keyword">FROM</span> target_process)</span><br><span class="line">    <span class="keyword">AND</span> heap_name <span class="operator">=</span> <span class="string">&#x27;libc.malloc&#x27;</span></span><br><span class="line">)</span><br><span class="line"><span class="keyword">SELECT</span></span><br><span class="line">  d.dump_ts,</span><br><span class="line">  p.upid,</span><br><span class="line">  p.pid,</span><br><span class="line">  p.name <span class="keyword">AS</span> process_name,</span><br><span class="line">  p.cmdline <span class="keyword">AS</span> process_cmdline,</span><br><span class="line">  a.callsite_id,</span><br><span class="line">  f.name <span class="keyword">AS</span> frame_name,</span><br><span class="line">  m.name <span class="keyword">AS</span> mapping_name,</span><br><span class="line">  <span class="built_in">SUM</span>(a.size) <span class="keyword">AS</span> leaf_unreleased_bytes,</span><br><span class="line">  <span class="built_in">SUM</span>(a.size) <span class="operator">/</span> <span class="number">1024.0</span> <span class="operator">/</span> <span class="number">1024.0</span> <span class="keyword">AS</span> leaf_unreleased_mib,</span><br><span class="line">  <span class="built_in">SUM</span>(a.count) <span class="keyword">AS</span> unreleased_count</span><br><span class="line"><span class="keyword">FROM</span> heap_profile_allocation a</span><br><span class="line"><span class="keyword">JOIN</span> target_process p <span class="keyword">USING</span> (upid)</span><br><span class="line"><span class="keyword">JOIN</span> target_dump d <span class="keyword">ON</span> a.ts <span class="operator">&lt;=</span> d.dump_ts</span><br><span class="line"><span class="keyword">LEFT</span> <span class="keyword">JOIN</span> stack_profile_callsite c <span class="keyword">ON</span> a.callsite_id <span class="operator">=</span> c.id</span><br><span class="line"><span class="keyword">LEFT</span> <span class="keyword">JOIN</span> stack_profile_frame f <span class="keyword">ON</span> c.frame_id <span class="operator">=</span> f.id</span><br><span class="line"><span class="keyword">LEFT</span> <span class="keyword">JOIN</span> stack_profile_mapping m <span class="keyword">ON</span> f.mapping <span class="operator">=</span> m.id</span><br><span class="line"><span class="keyword">WHERE</span> a.heap_name <span class="operator">=</span> <span class="string">&#x27;libc.malloc&#x27;</span></span><br><span class="line"><span class="keyword">GROUP</span> <span class="keyword">BY</span> d.dump_ts, p.upid, p.pid, p.name, p.cmdline, a.callsite_id, f.name, m.name</span><br><span class="line"><span class="keyword">HAVING</span> leaf_unreleased_mib <span class="operator">&gt;</span> <span class="number">0</span></span><br><span class="line"><span class="keyword">ORDER</span> <span class="keyword">BY</span> leaf_unreleased_bytes <span class="keyword">DESC</span></span><br><span class="line">LIMIT <span class="number">50</span>;</span><br></pre></td></tr></table></figure>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">WITH</span> target_process <span class="keyword">AS</span> (</span><br><span class="line">  <span class="keyword">SELECT</span> upid, pid, name, cmdline</span><br><span class="line">  <span class="keyword">FROM</span> process</span><br><span class="line">  <span class="keyword">WHERE</span> upid <span class="operator">=</span> <span class="keyword">NULL</span>  <span class="comment">-- Supply the verified integer upid. NULL returns no rows.</span></span><br><span class="line">),</span><br><span class="line">target_dump <span class="keyword">AS</span> (</span><br><span class="line">  <span class="keyword">SELECT</span> <span class="built_in">MAX</span>(ts_end) <span class="keyword">AS</span> dump_ts</span><br><span class="line">  <span class="keyword">FROM</span> heap_profile</span><br><span class="line">  <span class="keyword">WHERE</span> upid <span class="operator">=</span> (<span class="keyword">SELECT</span> upid <span class="keyword">FROM</span> target_process)</span><br><span class="line">    <span class="keyword">AND</span> heap_name <span class="operator">=</span> <span class="string">&#x27;libc.malloc&#x27;</span></span><br><span class="line">)</span><br><span class="line"><span class="keyword">SELECT</span></span><br><span class="line">  d.dump_ts,</span><br><span class="line">  p.upid,</span><br><span class="line">  p.pid,</span><br><span class="line">  p.name <span class="keyword">AS</span> process_name,</span><br><span class="line">  p.cmdline <span class="keyword">AS</span> process_cmdline,</span><br><span class="line">  a.callsite_id,</span><br><span class="line">  f.name <span class="keyword">AS</span> frame_name,</span><br><span class="line">  m.name <span class="keyword">AS</span> mapping_name,</span><br><span class="line">  <span class="built_in">SUM</span>(a.size) <span class="keyword">AS</span> leaf_unreleased_bytes,</span><br><span class="line">  <span class="built_in">SUM</span>(a.size) <span class="operator">/</span> <span class="number">1024.0</span> <span class="operator">/</span> <span class="number">1024.0</span> <span class="keyword">AS</span> leaf_unreleased_mib,</span><br><span class="line">  <span class="built_in">SUM</span>(a.count) <span class="keyword">AS</span> unreleased_count</span><br><span class="line"><span class="keyword">FROM</span> heap_profile_allocation a</span><br><span class="line"><span class="keyword">JOIN</span> target_process p <span class="keyword">USING</span> (upid)</span><br><span class="line"><span class="keyword">JOIN</span> target_dump d <span class="keyword">ON</span> a.ts <span class="operator">&lt;=</span> d.dump_ts</span><br><span class="line"><span class="keyword">LEFT</span> <span class="keyword">JOIN</span> stack_profile_callsite c <span class="keyword">ON</span> a.callsite_id <span class="operator">=</span> c.id</span><br><span class="line"><span class="keyword">LEFT</span> <span class="keyword">JOIN</span> stack_profile_frame f <span class="keyword">ON</span> c.frame_id <span class="operator">=</span> f.id</span><br><span class="line"><span class="keyword">LEFT</span> <span class="keyword">JOIN</span> stack_profile_mapping m <span class="keyword">ON</span> f.mapping <span class="operator">=</span> m.id</span><br><span class="line"><span class="keyword">WHERE</span> a.heap_name <span class="operator">=</span> <span class="string">&#x27;libc.malloc&#x27;</span></span><br><span class="line"><span class="keyword">GROUP</span> <span class="keyword">BY</span> d.dump_ts, p.upid, p.pid, p.name, p.cmdline, a.callsite_id, f.name, m.name</span><br><span class="line"><span class="keyword">HAVING</span> leaf_unreleased_mib <span class="operator">&gt;</span> <span class="number">0</span></span><br><span class="line"><span class="keyword">ORDER</span> <span class="keyword">BY</span> leaf_unreleased_bytes <span class="keyword">DESC</span></span><br><span class="line">LIMIT <span class="number">50</span>;</span><br></pre></td></tr></table></figure>
 
 <p>This query retains callsite_id and attaches only its leaf-frame name; it does not expand a stack into multiple rows. Missing names must not discard the associated bytes. Summary-tree cumulative_size includes descendants, so parent&#x2F;child rows overlap; summing the top 50 rows is not a total. Final attribution still needs full call paths and matching-build symbols.</p>
-<p>A dump with no allocation changes may have no new allocation rows, so select endpoints from heap_profile.ts_end instead of treating MAX(allocation.ts) as proof of the final dump. A heap_profile row has no boolean certifying complete lossless capture; also inspect packet completion, stats, and coverage. If an older Trace Processor lacks this table, upgrade or verify separately. Missing tables&#x2F;data are not zero, and SQL cannot invent unparsed history.</p>
+<p>I use <code>heap_profile.ts_end</code> to pick the last dump. A dump with no allocation changes may add no rows to <code>heap_profile_allocation</code>. Taking <code>MAX(ts)</code> there can land on the last change instead. If your parser lacks <code>heap_profile</code>, check its version first.</p>
+<p><a target="_blank" rel="noopener" href="https://github.com/google/perfetto/blob/v58.3/test/trace_processor/diff_tests/parser/profiling/heap_profile_window_frees.textproto">Perfetto’s three-dump test</a> illustrates the problem with totals. Stack A allocates 1,000 bytes. At the second dump, A has freed everything and stack B has allocated 1,000 bytes. By the third, B has freed its allocation too. The totals go from 1,000 to 1,000 to zero. All the retained bytes changed hands between the first two dumps.</p>
+<p>The fixture omits <code>heap_name</code>, so the <code>libc.malloc</code> filter below returns no rows. To test the arithmetic I set that name on all three dumps in a copy of the fixture and selected <code>upid = 2</code> with endpoints at 20, 40 and 60 ns. B came back as <code>transient_growth</code>. This is synthetic data. On a device trace, inspect the heap and timestamps first and leave unknown heaps unidentified.</p>
 <p>Leak-candidate assessment compares before-operation, after-operation, and after-release points. Use one upid&#x2F;heap and three verified, strictly increasing dump endpoints. NULL entries must be filled before the query can produce a report. It returns comparisons only when all three selected dumps exist:</p>
 <figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br><span class="line">37</span><br><span class="line">38</span><br><span class="line">39</span><br><span class="line">40</span><br><span class="line">41</span><br><span class="line">42</span><br><span class="line">43</span><br><span class="line">44</span><br><span class="line">45</span><br><span class="line">46</span><br><span class="line">47</span><br><span class="line">48</span><br><span class="line">49</span><br><span class="line">50</span><br><span class="line">51</span><br><span class="line">52</span><br><span class="line">53</span><br><span class="line">54</span><br><span class="line">55</span><br><span class="line">56</span><br><span class="line">57</span><br><span class="line">58</span><br><span class="line">59</span><br><span class="line">60</span><br><span class="line">61</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">WITH</span> target_process <span class="keyword">AS</span> (</span><br><span class="line">  <span class="keyword">SELECT</span> upid, pid, name</span><br><span class="line">  <span class="keyword">FROM</span> process</span><br><span class="line">  <span class="keyword">WHERE</span> upid <span class="operator">=</span> <span class="keyword">NULL</span></span><br><span class="line">),</span><br><span class="line">selected_dumps(label, dump_ts) <span class="keyword">AS</span> (</span><br><span class="line">  <span class="keyword">VALUES</span></span><br><span class="line">    (<span class="string">&#x27;baseline&#x27;</span>, <span class="keyword">NULL</span>),</span><br><span class="line">    (<span class="string">&#x27;after_action&#x27;</span>, <span class="keyword">NULL</span>),</span><br><span class="line">    (<span class="string">&#x27;after_release&#x27;</span>, <span class="keyword">NULL</span>)</span><br><span class="line">),</span><br><span class="line">valid_dumps <span class="keyword">AS</span> (</span><br><span class="line">  <span class="keyword">SELECT</span> d.<span class="operator">*</span> <span class="keyword">FROM</span> selected_dumps d</span><br><span class="line">  <span class="keyword">WHERE</span> <span class="keyword">EXISTS</span> (</span><br><span class="line">    <span class="keyword">SELECT</span> <span class="number">1</span> <span class="keyword">FROM</span> heap_profile h</span><br><span class="line">    <span class="keyword">WHERE</span> h.upid <span class="operator">=</span> (<span class="keyword">SELECT</span> upid <span class="keyword">FROM</span> target_process)</span><br><span class="line">      <span class="keyword">AND</span> h.heap_name <span class="operator">=</span> <span class="string">&#x27;libc.malloc&#x27;</span> <span class="keyword">AND</span> h.ts_end <span class="operator">=</span> d.dump_ts</span><br><span class="line">  )</span><br><span class="line">),</span><br><span class="line">alloc_by_dump <span class="keyword">AS</span> (</span><br><span class="line">  <span class="keyword">SELECT</span></span><br><span class="line">    d.label,</span><br><span class="line">    a.callsite_id,</span><br><span class="line">    <span class="built_in">SUM</span>(a.size) <span class="operator">/</span> <span class="number">1024.0</span> <span class="operator">/</span> <span class="number">1024.0</span> <span class="keyword">AS</span> unreleased_mib</span><br><span class="line">  <span class="keyword">FROM</span> heap_profile_allocation a</span><br><span class="line">  <span class="keyword">JOIN</span> valid_dumps d <span class="keyword">ON</span> a.ts <span class="operator">&lt;=</span> d.dump_ts</span><br><span class="line">  <span class="keyword">WHERE</span> a.upid <span class="operator">=</span> (<span class="keyword">SELECT</span> upid <span class="keyword">FROM</span> target_process)</span><br><span class="line">    <span class="keyword">AND</span> a.heap_name <span class="operator">=</span> <span class="string">&#x27;libc.malloc&#x27;</span></span><br><span class="line">  <span class="keyword">GROUP</span> <span class="keyword">BY</span> d.label, a.callsite_id</span><br><span class="line">),</span><br><span class="line">pivot <span class="keyword">AS</span> (</span><br><span class="line">  <span class="keyword">SELECT</span></span><br><span class="line">    callsite_id,</span><br><span class="line">    <span class="built_in">SUM</span>(<span class="keyword">CASE</span> <span class="keyword">WHEN</span> label <span class="operator">=</span> <span class="string">&#x27;baseline&#x27;</span> <span class="keyword">THEN</span> unreleased_mib <span class="keyword">ELSE</span> <span class="number">0</span> <span class="keyword">END</span>) <span class="keyword">AS</span> baseline_unreleased_mib,</span><br><span class="line">    <span class="built_in">SUM</span>(<span class="keyword">CASE</span> <span class="keyword">WHEN</span> label <span class="operator">=</span> <span class="string">&#x27;after_action&#x27;</span> <span class="keyword">THEN</span> unreleased_mib <span class="keyword">ELSE</span> <span class="number">0</span> <span class="keyword">END</span>) <span class="keyword">AS</span> after_action_unreleased_mib,</span><br><span class="line">    <span class="built_in">SUM</span>(<span class="keyword">CASE</span> <span class="keyword">WHEN</span> label <span class="operator">=</span> <span class="string">&#x27;after_release&#x27;</span> <span class="keyword">THEN</span> unreleased_mib <span class="keyword">ELSE</span> <span class="number">0</span> <span class="keyword">END</span>) <span class="keyword">AS</span> after_release_unreleased_mib</span><br><span class="line">  <span class="keyword">FROM</span> alloc_by_dump</span><br><span class="line">  <span class="keyword">GROUP</span> <span class="keyword">BY</span> callsite_id</span><br><span class="line">)</span><br><span class="line"><span class="keyword">SELECT</span></span><br><span class="line">  callsite_id,</span><br><span class="line">  baseline_unreleased_mib,</span><br><span class="line">  after_action_unreleased_mib,</span><br><span class="line">  after_release_unreleased_mib,</span><br><span class="line">  after_action_unreleased_mib <span class="operator">-</span> baseline_unreleased_mib <span class="keyword">AS</span> action_delta_mib,</span><br><span class="line">  after_release_unreleased_mib <span class="operator">-</span> baseline_unreleased_mib <span class="keyword">AS</span> retained_delta_mib,</span><br><span class="line">  after_action_unreleased_mib <span class="operator">-</span> after_release_unreleased_mib <span class="keyword">AS</span> net_decrease_after_action_mib,</span><br><span class="line">  <span class="keyword">CASE</span></span><br><span class="line">    <span class="keyword">WHEN</span> after_release_unreleased_mib <span class="operator">-</span> baseline_unreleased_mib <span class="operator">&gt;</span> <span class="number">1</span> <span class="keyword">THEN</span> <span class="string">&#x27;leak_candidate&#x27;</span></span><br><span class="line">    <span class="keyword">WHEN</span> after_action_unreleased_mib <span class="operator">&gt;</span> baseline_unreleased_mib</span><br><span class="line">      <span class="keyword">AND</span> after_release_unreleased_mib <span class="operator">&lt;=</span> baseline_unreleased_mib <span class="keyword">THEN</span> <span class="string">&#x27;transient_growth&#x27;</span></span><br><span class="line">    <span class="keyword">ELSE</span> <span class="string">&#x27;unknown&#x27;</span></span><br><span class="line">  <span class="keyword">END</span> <span class="keyword">AS</span> conclusion_type</span><br><span class="line"><span class="keyword">FROM</span> pivot</span><br><span class="line"><span class="keyword">WHERE</span> (<span class="keyword">SELECT</span> <span class="built_in">COUNT</span>(<span class="operator">*</span>) <span class="keyword">FROM</span> valid_dumps) <span class="operator">=</span> <span class="number">3</span></span><br><span class="line">  <span class="keyword">AND</span> (<span class="keyword">SELECT</span> dump_ts <span class="keyword">FROM</span> selected_dumps <span class="keyword">WHERE</span> label <span class="operator">=</span> <span class="string">&#x27;baseline&#x27;</span>)</span><br><span class="line">      <span class="operator">&lt;</span> (<span class="keyword">SELECT</span> dump_ts <span class="keyword">FROM</span> selected_dumps <span class="keyword">WHERE</span> label <span class="operator">=</span> <span class="string">&#x27;after_action&#x27;</span>)</span><br><span class="line">  <span class="keyword">AND</span> (<span class="keyword">SELECT</span> dump_ts <span class="keyword">FROM</span> selected_dumps <span class="keyword">WHERE</span> label <span class="operator">=</span> <span class="string">&#x27;after_action&#x27;</span>)</span><br><span class="line">      <span class="operator">&lt;</span> (<span class="keyword">SELECT</span> dump_ts <span class="keyword">FROM</span> selected_dumps <span class="keyword">WHERE</span> label <span class="operator">=</span> <span class="string">&#x27;after_release&#x27;</span>)</span><br><span class="line"><span class="keyword">ORDER</span> <span class="keyword">BY</span> retained_delta_mib <span class="keyword">DESC</span></span><br><span class="line">LIMIT <span class="number">50</span>;</span><br></pre></td></tr></table></figure>
 
@@ -596,7 +598,7 @@ loading="lazy"             decoding="async"
 <li>High graphics backing memory does not necessarily produce high heapprofd values. Account for Graphics&#x2F;GL, dmabuf, GPU, and Surface buffers separately.</li>
 <li>Classify the conclusion as <code>leak / peak / cache / churn / out-of-scope graphics memory / evidence insufficient</code>, each with a different next action.</li>
 </ul>
-<h2 id="Connecting-Memory-Trends-to-Call-Stacks"><a href="#Connecting-Memory-Trends-to-Call-Stacks" class="headerlink" title="Connecting Memory Trends to Call Stacks"></a>Connecting Memory Trends to Call Stacks</h2><p>heapprofd addresses native allocation call stacks. It replaces neither Java heap dumps nor RSS&#x2F;PSS trends; it supplies the missing answer to “Who allocated native heap memory managed by libc malloc&#x2F;new?” GraphicBuffer, dma-buf, GPU textures, and Surface buffers belong to separate graphics memory accounting. heapprofd can only help determine whether app&#x2F;native wrappers are also creating malloc&#x2F;new pressure.</p>
+<h2 id="Connecting-Memory-Trends-to-Call-Stacks"><a href="#Connecting-Memory-Trends-to-Call-Stacks" class="headerlink" title="Connecting Memory Trends to Call Stacks"></a>Connecting Memory Trends to Call Stacks</h2><p>Start the report with the memory trend, then give the sampling conditions, outstanding allocations and stacks. If the growth is in GraphicBuffer, dma-buf or GPU textures, switch to graphics memory accounting. An empty malloc profile can’t rule out a memory problem.</p>
 <p>In practice, follow this sequence:</p>
 <ol>
 <li>Confirm the memory trend with process stats, meminfo, smaps, or production monitoring.</li>
@@ -617,7 +619,7 @@ loading="lazy"             decoding="async"
 <li><a target="_blank" rel="noopener" href="https://developer.android.com/reference/android/os/ProfilingManager">ProfilingManager</a></li>
 <li><a target="_blank" rel="noopener" href="https://source.android.com/docs/core/ota/modular-system/profiling">Android Profiling module</a></li>
 </ol>
-<p>Original source baseline: b23c67be (September 19, 2026), linked below. This review also checks <a target="_blank" rel="noopener" href="https://github.com/google/perfetto/blob/v58.3/protos/perfetto/config/profiling/heapprofd_config.proto">v58.3 HeapprofdConfig</a>, the <a target="_blank" rel="noopener" href="https://github.com/google/perfetto/blob/v58.3/tools/heap_profile">capture script</a>, <a target="_blank" rel="noopener" href="https://github.com/google/perfetto/blob/v58.3/src/trace_processor/tables/profiler_tables.py">table definitions</a>, <a target="_blank" rel="noopener" href="https://github.com/google/perfetto/blob/v58.3/ui/src/plugins/dev.perfetto.HeapProfile/heap_profile_details_panel.ts">UI interval metrics</a>, <a target="_blank" rel="noopener" href="https://github.com/google/perfetto/blob/v58.3/src/trace_processor/perfetto_sql/stdlib/android/memory/heap_profile/summary_tree.sql">summary tree</a>, and <a target="_blank" rel="noopener" href="https://github.com/google/perfetto/blob/v58.3/docs/data-sources/syscalls.md">syscall capture limits</a>.</p>
+<p>September source baseline: b23c67be (September 19, 2026), linked below. This review also checks <a target="_blank" rel="noopener" href="https://github.com/google/perfetto/blob/v58.3/protos/perfetto/config/profiling/heapprofd_config.proto">v58.3 HeapprofdConfig</a>, the <a target="_blank" rel="noopener" href="https://github.com/google/perfetto/blob/v58.3/tools/heap_profile">capture script</a>, <a target="_blank" rel="noopener" href="https://github.com/google/perfetto/blob/v58.3/src/trace_processor/tables/profiler_tables.py">table definitions</a>, <a target="_blank" rel="noopener" href="https://github.com/google/perfetto/blob/v58.3/ui/src/plugins/dev.perfetto.HeapProfile/heap_profile_details_panel.ts">UI interval metrics</a>, <a target="_blank" rel="noopener" href="https://github.com/google/perfetto/blob/v58.3/src/trace_processor/perfetto_sql/stdlib/android/memory/heap_profile/summary_tree.sql">summary tree</a>, and <a target="_blank" rel="noopener" href="https://github.com/google/perfetto/blob/v58.3/docs/data-sources/syscalls.md">syscall capture limits</a>.</p>
 <ul>
 <li><a target="_blank" rel="noopener" href="https://github.com/google/perfetto/blob/b23c67be1159e3f0b0657bd97be9e139e0d8ee2c/src/trace_processor/importers/proto/profile_packet_sequence_state.cc">heapprofd incremental import implementation</a></li>
 <li><a target="_blank" rel="noopener" href="https://github.com/google/perfetto/blob/b23c67be1159e3f0b0657bd97be9e139e0d8ee2c/src/trace_processor/perfetto_sql/stdlib/android/memory/heap_profile/summary_tree.sql">Heap summary tree aggregation implementation</a></li>
@@ -630,7 +632,7 @@ loading="lazy"             decoding="async"
             <p>Author：<a href="https://androidperformance.com/en">Gracker</a>
             <p>Link：<a href="https://androidperformance.com/en/2026/05/04/Android-Perfetto-14-Native-Heap-Heapprofd/">https://androidperformance.com/en/2026/05/04/Android-Perfetto-14-Native-Heap-Heapprofd/</a>
             <p>Publish date：<a href="https://androidperformance.com/en/2026/05/04/Android-Perfetto-14-Native-Heap-Heapprofd/">May 4th 2026, 10:14:00 am</a>
-            <p>Update date：<a href="https://androidperformance.com/en/2026/05/04/Android-Perfetto-14-Native-Heap-Heapprofd/">November 3rd 2026, 2:15:25 am</a>
+            <p>Update date：<a href="https://androidperformance.com/en/2026/05/04/Android-Perfetto-14-Native-Heap-Heapprofd/">December 22nd 2026, 12:00:00 am</a>
             <p>License：This work is licensed under <a rel="license noopener" target="_blank" href="http://creativecommons.org/licenses/by-nc/4.0/">Creative Commons Attribution-NonCommercial 4.0 International License</a></p>
         </div>
     <!-- paginator -->
@@ -895,14 +897,6 @@ loading="lazy"             decoding="async"
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">05/04</span>
-            <a class="archive-post-title" href="/en/2026/05/04/Android-Perfetto-12-Trace-Dataflow-And-Loss/">Android Perfetto Series 12: Trace Dataflow and Data Loss Troubleshooting</a>
-        </li>
-        <li class="archive-post-item">
-            <span class="archive-post-date">05/04</span>
-            <a class="archive-post-title" href="/en/2026/05/04/Android-Perfetto-14-Native-Heap-Heapprofd/">Android Perfetto Series 14: heapprofd and Memory Profiling</a>
-        </li>
-        <li class="archive-post-item">
-            <span class="archive-post-date">05/04</span>
             <a class="archive-post-title" href="/en/2026/05/04/Android-Perfetto-11-PerfettoSQL-TraceProcessor-Automation/">Android Perfetto Series 11: PerfettoSQL, Trace Processor, and Regression Detection</a>
         </li>
         <li class="archive-post-item">
@@ -911,11 +905,19 @@ loading="lazy"             decoding="async"
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">05/04</span>
+            <a class="archive-post-title" href="/en/2026/05/04/Android-Perfetto-12-Trace-Dataflow-And-Loss/">Android Perfetto Series 12: Trace Dataflow and Data Loss Troubleshooting</a>
+        </li>
+        <li class="archive-post-item">
+            <span class="archive-post-date">05/04</span>
+            <a class="archive-post-title" href="/en/2026/05/04/Android-Perfetto-14-Native-Heap-Heapprofd/">Android Perfetto Series 14: heapprofd and Memory Profiling</a>
+        </li>
+        <li class="archive-post-item">
+            <span class="archive-post-date">05/04</span>
             <a class="archive-post-title" href="/en/2026/05/04/Android-Perfetto-15-Boot-And-Long-Running-Field-Tracing/">Android Perfetto Series 15: Boot Traces, Long-Running Field Traces, and Capturing Intermittent Problems</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">05/04</span>
-            <a class="archive-post-title" href="/en/2026/05/04/Android-Perfetto-17-Engineering-Domain-And-Platform-Tracing/">Android Perfetto Series 17: Domain Automation, Issue Checklists, and Platform Infrastructure</a>
+            <a class="archive-post-title" href="/en/2026/05/04/Android-Perfetto-18-Input-Response-Latency/">Android Perfetto Series 18: Response Latency in Practice, from Input Events to First-Frame Feedback</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">05/04</span>
@@ -923,7 +925,7 @@ loading="lazy"             decoding="async"
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">05/04</span>
-            <a class="archive-post-title" href="/en/2026/05/04/Android-Perfetto-18-Input-Response-Latency/">Android Perfetto Series 18: Response Latency in Practice, from Input Events to First-Frame Feedback</a>
+            <a class="archive-post-title" href="/en/2026/05/04/Android-Perfetto-17-Engineering-Domain-And-Platform-Tracing/">Android Perfetto Series 17: Domain Automation, Issue Checklists, and Platform Infrastructure</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">04/29</span>
@@ -982,23 +984,19 @@ loading="lazy"             decoding="async"
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">02/08</span>
+            <a class="archive-post-title" href="/en/2025/02/08/Android-ANR-02-How-to-analysis-ANR/">Android ANR Series 2: ANR Analysis Methodology and Key Logs</a>
+        </li>
+        <li class="archive-post-item">
+            <span class="archive-post-date">02/08</span>
             <a class="archive-post-title" href="/en/2025/02/08/Android-ANR-01-ANR-Design/">Android ANR Series 1: Understanding Android ANR Design Philosophy</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">02/08</span>
             <a class="archive-post-title" href="/en/2025/02/08/Android-ANR-03-ANR-Case-Share/">Android ANR Series 3 - ANR Case Studies</a>
         </li>
-        <li class="archive-post-item">
-            <span class="archive-post-date">02/08</span>
-            <a class="archive-post-title" href="/en/2025/02/08/Android-ANR-02-How-to-analysis-ANR/">Android ANR Series 2: ANR Analysis Methodology and Key Logs</a>
-        </li>
                 </ul>
             <div class="archive-year"> 2024 </div>
             <ul class="year-list">
-        <li class="archive-post-item">
-            <span class="archive-post-date">05/21</span>
-            <a class="archive-post-title" href="/en/2024/05/21/Android-Perfetto-01-What-is-perfetto/">Android Perfetto Series 1: Introduction to Perfetto</a>
-        </li>
         <li class="archive-post-item">
             <span class="archive-post-date">05/21</span>
             <a class="archive-post-title" href="/en/2024/05/21/Android-Perfetto-02-how-to-get-perfetto/">Android Perfetto Series 2: Capturing Perfetto Traces</a>
@@ -1006,6 +1004,10 @@ loading="lazy"             decoding="async"
         <li class="archive-post-item">
             <span class="archive-post-date">05/21</span>
             <a class="archive-post-title" href="/en/2024/05/21/Android-Perfetto-03-how-to-analysis-perfetto/">Android Perfetto Series 3: Familiarizing with the Perfetto View</a>
+        </li>
+        <li class="archive-post-item">
+            <span class="archive-post-date">05/21</span>
+            <a class="archive-post-title" href="/en/2024/05/21/Android-Perfetto-01-What-is-perfetto/">Android Perfetto Series 1: Introduction to Perfetto</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">03/27</span>
@@ -1035,11 +1037,11 @@ loading="lazy"             decoding="async"
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">03/13</span>
-            <a class="archive-post-title" href="/en/2022/03/13/android-systrace-cpu-state-sleep/">Systrace Thread CPU State Analysis Tips - Sleep and Uninterruptible Sleep</a>
+            <a class="archive-post-title" href="/en/2022/03/13/android-systrace-cpu-state-running/">Systrace Thread CPU State Analysis Tips - Running</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">03/13</span>
-            <a class="archive-post-title" href="/en/2022/03/13/android-systrace-cpu-state-running/">Systrace Thread CPU State Analysis Tips - Running</a>
+            <a class="archive-post-title" href="/en/2022/03/13/android-systrace-cpu-state-sleep/">Systrace Thread CPU State Analysis Tips - Sleep and Uninterruptible Sleep</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">01/21</span>
@@ -1086,11 +1088,11 @@ loading="lazy"             decoding="async"
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">04/24</span>
-            <a class="archive-post-title" href="/en/2021/04/24/android-systrace-smooth-in-action-3/">Android Systrace Smoothness in Action 3 - FAQs During Jank Analysis</a>
+            <a class="archive-post-title" href="/en/2021/04/24/android-systrace-smooth-in-action-2/">Android Systrace Smoothness in Action 2 - Case Analysis - MIUI Launcher Scroll Jank Analysis</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">04/24</span>
-            <a class="archive-post-title" href="/en/2021/04/24/android-systrace-smooth-in-action-2/">Android Systrace Smoothness in Action 2 - Case Analysis - MIUI Launcher Scroll Jank Analysis</a>
+            <a class="archive-post-title" href="/en/2021/04/24/android-systrace-smooth-in-action-3/">Android Systrace Smoothness in Action 3 - FAQs During Jank Analysis</a>
         </li>
                 </ul>
             <div class="archive-year"> 2020 </div>
@@ -1144,11 +1146,11 @@ loading="lazy"             decoding="async"
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">11/18</span>
-            <a class="archive-post-title" href="/en/2019/11/18/Android-App-Lunch-Optimize-NEW/">Complete Guide to Android App Startup Optimization</a>
+            <a class="archive-post-title" href="/en/2019/11/18/Android-App-Lunch-Optimize/">Comprehensive Record of Android App Startup Optimization</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">11/18</span>
-            <a class="archive-post-title" href="/en/2019/11/18/Android-App-Lunch-Optimize/">Comprehensive Record of Android App Startup Optimization</a>
+            <a class="archive-post-title" href="/en/2019/11/18/Android-App-Lunch-Optimize-NEW/">Complete Guide to Android App Startup Optimization</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">11/06</span>
@@ -1192,11 +1194,11 @@ loading="lazy"             decoding="async"
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">07/27</span>
-            <a class="archive-post-title" href="/en/2019/07/27/Android-Hardware-Layer-NEW/">Detailed Explanation of Hardware Layer in Android</a>
+            <a class="archive-post-title" href="/en/2019/07/27/Android-Hardware-Layer/">A Deep Dive into Hardware Layers in Android</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">07/27</span>
-            <a class="archive-post-title" href="/en/2019/07/27/Android-Hardware-Layer/">A Deep Dive into Hardware Layers in Android</a>
+            <a class="archive-post-title" href="/en/2019/07/27/Android-Hardware-Layer-NEW/">Detailed Explanation of Hardware Layer in Android</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">07/23</span>
@@ -1356,11 +1358,11 @@ loading="lazy"             decoding="async"
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">07/20</span>
-            <a class="archive-post-title" href="/en/2015/07/20/Android-Performance-Memory-Java/">Android Code Memory Optimization Suggestions - Java (Official)</a>
+            <a class="archive-post-title" href="/en/2015/07/20/Android-Performance-Memory-Google/">Android Code Memory Optimization Suggestions - Android (Official)</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">07/20</span>
-            <a class="archive-post-title" href="/en/2015/07/20/Android-Performance-Memory-Google/">Android Code Memory Optimization Suggestions - Android (Official)</a>
+            <a class="archive-post-title" href="/en/2015/07/20/Android-Performance-Memory-Java/">Android Code Memory Optimization Suggestions - Java (Official)</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">05/29</span>
@@ -1380,11 +1382,11 @@ loading="lazy"             decoding="async"
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">04/19</span>
-            <a class="archive-post-title" href="/en/2015/04/19/Android-Performance-Patterns-2/">Android Performance Patterns: Understanding Overdraw</a>
+            <a class="archive-post-title" href="/en/2015/04/19/Android-Performance-Patterns-4/">Android Performance Patterns: Profile GPU Rendering</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">04/19</span>
-            <a class="archive-post-title" href="/en/2015/04/19/Android-Performance-Patterns-4/">Android Performance Patterns: Profile GPU Rendering</a>
+            <a class="archive-post-title" href="/en/2015/04/19/Android-Performance-Patterns-2/">Android Performance Patterns: Understanding Overdraw</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">04/19</span>
@@ -1392,11 +1394,11 @@ loading="lazy"             decoding="async"
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">04/11</span>
-            <a class="archive-post-title" href="/en/2015/04/11/AndroidMemory-Open-Bitmap-Object-In-MAT/">Android Memory Optimization (3) - Viewing Original Bitmaps in MAT</a>
+            <a class="archive-post-title" href="/en/2015/04/11/AndroidMemory-Usage-Of-MAT-Pro/">Android Memory Optimization (2) - Advanced MAT Usage</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">04/11</span>
-            <a class="archive-post-title" href="/en/2015/04/11/AndroidMemory-Usage-Of-MAT-Pro/">Android Memory Optimization (2) - Advanced MAT Usage</a>
+            <a class="archive-post-title" href="/en/2015/04/11/AndroidMemory-Open-Bitmap-Object-In-MAT/">Android Memory Optimization (3) - Viewing Original Bitmaps in MAT</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">04/11</span>
@@ -1412,11 +1414,11 @@ loading="lazy"             decoding="async"
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">03/15</span>
-            <a class="archive-post-title" href="/en/2015/03/15/android-tips-round-up-5/">Android Tips Round-Up, Part 5</a>
+            <a class="archive-post-title" href="/en/2015/03/15/android-tips-round-up-4/">Android Tips Round-Up, Part 4</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">03/15</span>
-            <a class="archive-post-title" href="/en/2015/03/15/android-tips-round-up-4/">Android Tips Round-Up, Part 4</a>
+            <a class="archive-post-title" href="/en/2015/03/15/android-tips-round-up-5/">Android Tips Round-Up, Part 5</a>
         </li>
         <li class="archive-post-item">
             <span class="archive-post-date">02/04</span>
@@ -1475,22 +1477,6 @@ loading="lazy"             decoding="async"
 
         <div class="sidebar-panel-tags">
     <div class="sidebar-tags-name">
-            <span class="sidebar-tag-name" data-tags="Yearly Recommendations">
-                <span class="iconfont-archer">&#xe606;</span>
-                Yearly Recommendations
-            </span>
-            <span class="sidebar-tag-name" data-tags="Startup">
-                <span class="iconfont-archer">&#xe606;</span>
-                Startup
-            </span>
-            <span class="sidebar-tag-name" data-tags="Memory">
-                <span class="iconfont-archer">&#xe606;</span>
-                Memory
-            </span>
-            <span class="sidebar-tag-name" data-tags="Android">
-                <span class="iconfont-archer">&#xe606;</span>
-                Android
-            </span>
             <span class="sidebar-tag-name" data-tags="100Years">
                 <span class="iconfont-archer">&#xe606;</span>
                 100Years
@@ -1511,17 +1497,25 @@ loading="lazy"             decoding="async"
                 <span class="iconfont-archer">&#xe606;</span>
                 Health Data
             </span>
+            <span class="sidebar-tag-name" data-tags="Yearly Recommendations">
+                <span class="iconfont-archer">&#xe606;</span>
+                Yearly Recommendations
+            </span>
+            <span class="sidebar-tag-name" data-tags="Startup">
+                <span class="iconfont-archer">&#xe606;</span>
+                Startup
+            </span>
+            <span class="sidebar-tag-name" data-tags="Memory">
+                <span class="iconfont-archer">&#xe606;</span>
+                Memory
+            </span>
+            <span class="sidebar-tag-name" data-tags="Android">
+                <span class="iconfont-archer">&#xe606;</span>
+                Android
+            </span>
             <span class="sidebar-tag-name" data-tags="Jank">
                 <span class="iconfont-archer">&#xe606;</span>
                 Jank
-            </span>
-            <span class="sidebar-tag-name" data-tags="Perfetto">
-                <span class="iconfont-archer">&#xe606;</span>
-                Perfetto
-            </span>
-            <span class="sidebar-tag-name" data-tags="Systrace">
-                <span class="iconfont-archer">&#xe606;</span>
-                Systrace
             </span>
             <span class="sidebar-tag-name" data-tags="Year in Review">
                 <span class="iconfont-archer">&#xe606;</span>
@@ -1531,17 +1525,49 @@ loading="lazy"             decoding="async"
                 <span class="iconfont-archer">&#xe606;</span>
                 Knowledge Planet
             </span>
+            <span class="sidebar-tag-name" data-tags="Perfetto">
+                <span class="iconfont-archer">&#xe606;</span>
+                Perfetto
+            </span>
+            <span class="sidebar-tag-name" data-tags="Systrace">
+                <span class="iconfont-archer">&#xe606;</span>
+                Systrace
+            </span>
+            <span class="sidebar-tag-name" data-tags="Essays">
+                <span class="iconfont-archer">&#xe606;</span>
+                Essays
+            </span>
+            <span class="sidebar-tag-name" data-tags="ANR">
+                <span class="iconfont-archer">&#xe606;</span>
+                ANR
+            </span>
             <span class="sidebar-tag-name" data-tags="Performance">
                 <span class="iconfont-archer">&#xe606;</span>
                 Performance
             </span>
-            <span class="sidebar-tag-name" data-tags="AOSP">
+            <span class="sidebar-tag-name" data-tags="Tools">
                 <span class="iconfont-archer">&#xe606;</span>
-                AOSP
+                Tools
+            </span>
+            <span class="sidebar-tag-name" data-tags="RenderThread">
+                <span class="iconfont-archer">&#xe606;</span>
+                RenderThread
+            </span>
+            <span class="sidebar-tag-name" data-tags="Linux">
+                <span class="iconfont-archer">&#xe606;</span>
+                Linux
             </span>
             <span class="sidebar-tag-name" data-tags="Framework">
                 <span class="iconfont-archer">&#xe606;</span>
                 Framework
+            </span>
+            <span class="sidebar-tag-name" data-tags="Java">
+                <span class="iconfont-archer">&#xe606;</span>
+                Java
+            </span>
+            <span class="sidebar-tag-name" data-tags="AOSP">
+                <span class="iconfont-archer">&#xe606;</span>
+                AOSP
             </span>
             <span class="sidebar-tag-name" data-tags="AIW">
                 <span class="iconfont-archer">&#xe606;</span>
@@ -1551,13 +1577,9 @@ loading="lazy"             decoding="async"
                 <span class="iconfont-archer">&#xe606;</span>
                 Open Source
             </span>
-            <span class="sidebar-tag-name" data-tags="Essays">
+            <span class="sidebar-tag-name" data-tags="DelayLoad">
                 <span class="iconfont-archer">&#xe606;</span>
-                Essays
-            </span>
-            <span class="sidebar-tag-name" data-tags="ANR">
-                <span class="iconfont-archer">&#xe606;</span>
-                ANR
+                DelayLoad
             </span>
             <span class="sidebar-tag-name" data-tags="Agent OS">
                 <span class="iconfont-archer">&#xe606;</span>
@@ -1571,25 +1593,21 @@ loading="lazy"             decoding="async"
                 <span class="iconfont-archer">&#xe606;</span>
                 Mobile OS
             </span>
-            <span class="sidebar-tag-name" data-tags="RenderThread">
+            <span class="sidebar-tag-name" data-tags="SQL">
                 <span class="iconfont-archer">&#xe606;</span>
-                RenderThread
+                SQL
             </span>
-            <span class="sidebar-tag-name" data-tags="Tools">
+            <span class="sidebar-tag-name" data-tags="TraceProcessor">
                 <span class="iconfont-archer">&#xe606;</span>
-                Tools
+                TraceProcessor
             </span>
-            <span class="sidebar-tag-name" data-tags="Linux">
+            <span class="sidebar-tag-name" data-tags="SDK">
                 <span class="iconfont-archer">&#xe606;</span>
-                Linux
+                SDK
             </span>
-            <span class="sidebar-tag-name" data-tags="Java">
+            <span class="sidebar-tag-name" data-tags="TraceEvent">
                 <span class="iconfont-archer">&#xe606;</span>
-                Java
-            </span>
-            <span class="sidebar-tag-name" data-tags="DelayLoad">
-                <span class="iconfont-archer">&#xe606;</span>
-                DelayLoad
+                TraceEvent
             </span>
             <span class="sidebar-tag-name" data-tags="Performance Optimization">
                 <span class="iconfont-archer">&#xe606;</span>
@@ -1639,41 +1657,9 @@ loading="lazy"             decoding="async"
                 <span class="iconfont-archer">&#xe606;</span>
                 heapprofd
             </span>
-            <span class="sidebar-tag-name" data-tags="SQL">
-                <span class="iconfont-archer">&#xe606;</span>
-                SQL
-            </span>
-            <span class="sidebar-tag-name" data-tags="TraceProcessor">
-                <span class="iconfont-archer">&#xe606;</span>
-                TraceProcessor
-            </span>
-            <span class="sidebar-tag-name" data-tags="SDK">
-                <span class="iconfont-archer">&#xe606;</span>
-                SDK
-            </span>
-            <span class="sidebar-tag-name" data-tags="TraceEvent">
-                <span class="iconfont-archer">&#xe606;</span>
-                TraceEvent
-            </span>
             <span class="sidebar-tag-name" data-tags="Field">
                 <span class="iconfont-archer">&#xe606;</span>
                 Field
-            </span>
-            <span class="sidebar-tag-name" data-tags="Camera">
-                <span class="iconfont-archer">&#xe606;</span>
-                Camera
-            </span>
-            <span class="sidebar-tag-name" data-tags="Audio">
-                <span class="iconfont-archer">&#xe606;</span>
-                Audio
-            </span>
-            <span class="sidebar-tag-name" data-tags="GPU">
-                <span class="iconfont-archer">&#xe606;</span>
-                GPU
-            </span>
-            <span class="sidebar-tag-name" data-tags="Power">
-                <span class="iconfont-archer">&#xe606;</span>
-                Power
             </span>
             <span class="sidebar-tag-name" data-tags="Input">
                 <span class="iconfont-archer">&#xe606;</span>
@@ -1683,25 +1669,37 @@ loading="lazy"             decoding="async"
                 <span class="iconfont-archer">&#xe606;</span>
                 Latency
             </span>
+            <span class="sidebar-tag-name" data-tags="GPU">
+                <span class="iconfont-archer">&#xe606;</span>
+                GPU
+            </span>
+            <span class="sidebar-tag-name" data-tags="Power">
+                <span class="iconfont-archer">&#xe606;</span>
+                Power
+            </span>
             <span class="sidebar-tag-name" data-tags="MAT">
                 <span class="iconfont-archer">&#xe606;</span>
                 MAT
             </span>
-            <span class="sidebar-tag-name" data-tags="Programmer">
+            <span class="sidebar-tag-name" data-tags="Camera">
                 <span class="iconfont-archer">&#xe606;</span>
-                Programmer
+                Camera
+            </span>
+            <span class="sidebar-tag-name" data-tags="Audio">
+                <span class="iconfont-archer">&#xe606;</span>
+                Audio
             </span>
             <span class="sidebar-tag-name" data-tags="HashMap">
                 <span class="iconfont-archer">&#xe606;</span>
                 HashMap
             </span>
+            <span class="sidebar-tag-name" data-tags="Programmer">
+                <span class="iconfont-archer">&#xe606;</span>
+                Programmer
+            </span>
             <span class="sidebar-tag-name" data-tags="Singleton">
                 <span class="iconfont-archer">&#xe606;</span>
                 Singleton
-            </span>
-            <span class="sidebar-tag-name" data-tags="Nexus">
-                <span class="iconfont-archer">&#xe606;</span>
-                Nexus
             </span>
             <span class="sidebar-tag-name" data-tags="Annual Recommendations">
                 <span class="iconfont-archer">&#xe606;</span>
@@ -1719,9 +1717,9 @@ loading="lazy"             decoding="async"
                 <span class="iconfont-archer">&#xe606;</span>
                 Local Models
             </span>
-            <span class="sidebar-tag-name" data-tags="AI Agent">
+            <span class="sidebar-tag-name" data-tags="Nexus">
                 <span class="iconfont-archer">&#xe606;</span>
-                AI Agent
+                Nexus
             </span>
             <span class="sidebar-tag-name" data-tags="Sharp Tools">
                 <span class="iconfont-archer">&#xe606;</span>
@@ -1730,6 +1728,10 @@ loading="lazy"             decoding="async"
             <span class="sidebar-tag-name" data-tags="Productivity">
                 <span class="iconfont-archer">&#xe606;</span>
                 Productivity
+            </span>
+            <span class="sidebar-tag-name" data-tags="AI Agent">
+                <span class="iconfont-archer">&#xe606;</span>
+                AI Agent
             </span>
             <span class="sidebar-tag-name" data-tags="SmartPerfetto">
                 <span class="iconfont-archer">&#xe606;</span>
@@ -1755,13 +1757,13 @@ loading="lazy"             decoding="async"
                 <span class="iconfont-archer">&#xe606;</span>
                 Process
             </span>
-            <span class="sidebar-tag-name" data-tags="Stutter">
-                <span class="iconfont-archer">&#xe606;</span>
-                Stutter
-            </span>
             <span class="sidebar-tag-name" data-tags="Overdraw">
                 <span class="iconfont-archer">&#xe606;</span>
                 Overdraw
+            </span>
+            <span class="sidebar-tag-name" data-tags="Stutter">
+                <span class="iconfont-archer">&#xe606;</span>
+                Stutter
             </span>
             <span class="sidebar-tag-name" data-tags="Reading Notes">
                 <span class="iconfont-archer">&#xe606;</span>
@@ -1771,33 +1773,33 @@ loading="lazy"             decoding="async"
                 <span class="iconfont-archer">&#xe606;</span>
                 The Programmer's Apprenticeship
             </span>
-            <span class="sidebar-tag-name" data-tags="Design Principles">
-                <span class="iconfont-archer">&#xe606;</span>
-                Design Principles
-            </span>
             <span class="sidebar-tag-name" data-tags="Testing">
                 <span class="iconfont-archer">&#xe606;</span>
                 Testing
             </span>
-            <span class="sidebar-tag-name" data-tags="Game Programming">
+            <span class="sidebar-tag-name" data-tags="Design Principles">
                 <span class="iconfont-archer">&#xe606;</span>
-                Game Programming
-            </span>
-            <span class="sidebar-tag-name" data-tags="Reading">
-                <span class="iconfont-archer">&#xe606;</span>
-                Reading
-            </span>
-            <span class="sidebar-tag-name" data-tags="Internet">
-                <span class="iconfont-archer">&#xe606;</span>
-                Internet
+                Design Principles
             </span>
             <span class="sidebar-tag-name" data-tags="User Experience">
                 <span class="iconfont-archer">&#xe606;</span>
                 User Experience
             </span>
+            <span class="sidebar-tag-name" data-tags="Internet">
+                <span class="iconfont-archer">&#xe606;</span>
+                Internet
+            </span>
             <span class="sidebar-tag-name" data-tags="Liqi">
                 <span class="iconfont-archer">&#xe606;</span>
                 Liqi
+            </span>
+            <span class="sidebar-tag-name" data-tags="Reading">
+                <span class="iconfont-archer">&#xe606;</span>
+                Reading
+            </span>
+            <span class="sidebar-tag-name" data-tags="Game Programming">
+                <span class="iconfont-archer">&#xe606;</span>
+                Game Programming
             </span>
             <span class="sidebar-tag-name" data-tags="Community">
                 <span class="iconfont-archer">&#xe606;</span>
@@ -1821,33 +1823,33 @@ loading="lazy"             decoding="async"
 
         <div class="sidebar-panel-categories">
     <div class="sidebar-categories-name">
-        <span class="sidebar-category-name" data-categories="Casual Notes">
-            <span class="iconfont-archer">&#xe60a;</span>
-            Casual Notes
-        </span>
         <span class="sidebar-category-name" data-categories="Product">
             <span class="iconfont-archer">&#xe60a;</span>
             Product
+        </span>
+        <span class="sidebar-category-name" data-categories="Casual Notes">
+            <span class="iconfont-archer">&#xe60a;</span>
+            Casual Notes
         </span>
         <span class="sidebar-category-name" data-categories="Reading Notes">
             <span class="iconfont-archer">&#xe60a;</span>
             Reading Notes
         </span>
-        <span class="sidebar-category-name" data-categories="Essays">
-            <span class="iconfont-archer">&#xe60a;</span>
-            Essays
-        </span>
         <span class="sidebar-category-name" data-categories="Android">
             <span class="iconfont-archer">&#xe60a;</span>
             Android
         </span>
-        <span class="sidebar-category-name" data-categories="AI">
+        <span class="sidebar-category-name" data-categories="Essays">
             <span class="iconfont-archer">&#xe60a;</span>
-            AI
+            Essays
         </span>
         <span class="sidebar-category-name" data-categories="Java">
             <span class="iconfont-archer">&#xe60a;</span>
             Java
+        </span>
+        <span class="sidebar-category-name" data-categories="AI">
+            <span class="iconfont-archer">&#xe60a;</span>
+            AI
         </span>
         <span class="sidebar-category-name" data-categories="Android Performance Optimization">
             <span class="iconfont-archer">&#xe60a;</span>
